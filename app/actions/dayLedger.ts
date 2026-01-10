@@ -128,40 +128,51 @@ export async function reopenDay() {
 }
 export async function getDashboardStats() {
     try {
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const tomorrow = new Date(today);
-        tomorrow.setDate(today.getDate() + 1);
+        const start = new Date();
+        start.setHours(0, 0, 0, 0);
+
+        const end = new Date();
+        end.setHours(23, 59, 59, 999);
 
         const ledger = await getTodayLedger();
-        if (!ledger) return null;
+
+        // Even if ledger is closed (or null?), we want current transaction totals?
+        // Logic: If day is closed, totals shouldn't change, but recalculating is safer.
+        // If no ledger exists (day not open), totals are just what's in DB (likely 0 if block works).
 
         const totalIn = await prisma.transaction.aggregate({
             where: {
-                date: { gte: today, lt: tomorrow },
-                txType: { direction: "IN" }
+                txType: { direction: "IN" },
+                date: {
+                    gte: start,
+                    lte: end,
+                },
             } as any,
-            _sum: { amount: true }
+            _sum: { amount: true },
         });
 
         const totalOut = await prisma.transaction.aggregate({
             where: {
-                date: { gte: today, lt: tomorrow },
-                txType: { direction: "OUT" }
+                txType: { direction: "OUT" },
+                date: {
+                    gte: start,
+                    lte: end,
+                },
             } as any,
-            _sum: { amount: true }
+            _sum: { amount: true },
         });
 
-        const inAmt = totalIn._sum.amount || 0;
-        const outAmt = totalOut._sum.amount || 0;
+        const totalInAmt = totalIn._sum.amount || 0;
+        const totalOutAmt = totalOut._sum.amount || 0;
+        const opening = ledger?.opening || 0;
 
         return {
-            opening: ledger.opening,
-            totalIn: inAmt,
-            totalOut: outAmt,
-            closingBalance: ledger.opening + inAmt - outAmt,
-            isClosed: ledger.isClosed,
-            finalClosing: ledger.closing
+            opening,
+            totalIn: totalInAmt,
+            totalOut: totalOutAmt,
+            closingBalance: opening + totalInAmt - totalOutAmt,
+            isClosed: ledger?.isClosed ?? false,
+            finalClosing: ledger?.closing
         };
     } catch (e: any) {
         console.error("Dashboard stats error:", e);

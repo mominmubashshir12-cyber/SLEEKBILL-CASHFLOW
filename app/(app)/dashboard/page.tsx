@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { prisma } from "@/lib/db"; // NOTE: This will fail at runtime in static export, but moving to client for build.
-import { getTodayLedger, getLastClosedLedger } from "@/app/actions/dayLedger";
+
+import { getTodayLedger, getLastClosedLedger, getDashboardStats } from "@/app/actions/dayLedger";
 import { getCurrentUser } from "@/app/actions/auth";
 import OpenDayCard from "./OpenDayCard";
 import CloseDayButton from "./CloseDayButton";
@@ -27,13 +27,12 @@ export default function DashboardPage() {
                 setLedger(l);
 
                 if (l) {
-                    const res = await fetch("/api/stats/today");
-                    if (res.ok) {
-                        const data = await res.json();
+                    const data = await getDashboardStats();
+                    if (data) {
                         setStats({
                             totalIn: data.totalIn,
                             totalOut: data.totalOut,
-                            closingBalance: data.closing
+                            closingBalance: data.closingBalance
                         });
                     }
                 }
