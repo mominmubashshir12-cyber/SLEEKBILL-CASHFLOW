@@ -126,3 +126,45 @@ export async function reopenDay() {
         throw new Error(e.message || "Failed to reopen day");
     }
 }
+export async function getDashboardStats() {
+    try {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const tomorrow = new Date(today);
+        tomorrow.setDate(today.getDate() + 1);
+
+        const ledger = await getTodayLedger();
+        if (!ledger) return null;
+
+        const totalIn = await prisma.transaction.aggregate({
+            where: {
+                date: { gte: today, lt: tomorrow },
+                txType: { direction: "IN" }
+            } as any,
+            _sum: { amount: true }
+        });
+
+        const totalOut = await prisma.transaction.aggregate({
+            where: {
+                date: { gte: today, lt: tomorrow },
+                txType: { direction: "OUT" }
+            } as any,
+            _sum: { amount: true }
+        });
+
+        const inAmt = totalIn._sum.amount || 0;
+        const outAmt = totalOut._sum.amount || 0;
+
+        return {
+            opening: ledger.opening,
+            totalIn: inAmt,
+            totalOut: outAmt,
+            closingBalance: ledger.opening + inAmt - outAmt,
+            isClosed: ledger.isClosed,
+            finalClosing: ledger.closing
+        };
+    } catch (e: any) {
+        console.error("Dashboard stats error:", e);
+        return null;
+    }
+}

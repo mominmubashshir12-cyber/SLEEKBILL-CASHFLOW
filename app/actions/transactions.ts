@@ -179,3 +179,18 @@ export async function updateTransaction(
         return { error: e.message || "Failed to update transaction" };
     }
 }
+export async function listCategories() {
+    return prisma.category.findMany({ orderBy: { name: "asc" } });
+}
+
+export async function listTxTypes() {
+    return prisma.txType.findMany({ orderBy: { name: "asc" } });
+}
+
+export async function getAppMeta() {
+    return prisma.appMeta.findUnique({ where: { id: 1 } });
+}
+
+export async function listPersons() {
+    return prisma.person.findMany({ orderBy: { name: "asc" } });
+}

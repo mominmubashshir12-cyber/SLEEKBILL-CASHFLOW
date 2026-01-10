@@ -46,3 +46,16 @@ export async function listPersonsWithLedger() {
         };
     });
 }
+export async function getPersonDetails(id: number) {
+    return prisma.person.findUnique({
+        where: { id },
+        include: {
+            transactions: {
+                orderBy: { date: "asc" },
+                include: {
+                    txType: true,
+                },
+            },
+        },
+    });
+}
