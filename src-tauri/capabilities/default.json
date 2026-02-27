@@ -6,6 +6,20 @@
     "main"
   ],
   "permissions": [
-    "core:default"
+    "core:default",
+    "core:window:allow-close",
+    "fs:default",
+    "fs:allow-read-text-file",
+    "dialog:default",
+    {
+      "identifier": "shell:allow-execute",
+      "allow": [
+        {
+          "name": "myserver",
+          "args": true,
+          "sidecar": true
+        }
+      ]
+    }
   ]
 }

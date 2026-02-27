@@ -1,11 +1,7 @@
 import { prisma } from "../lib/db";
 
 async function main() {
-  const users = [
-    { username: "Parvez", password: "1234", role: "ADMIN" },
-    { username: "Huzaifa", password: "1234", role: "USER" },
-    { username: "Fuzail", password: "1234", role: "USER" },
-  ];
+  const users: any[] = [];
 
   for (const u of users) {
     // using cast to any to bypass potential TS errors if client is stale

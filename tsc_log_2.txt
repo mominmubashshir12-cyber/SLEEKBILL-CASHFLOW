@@ -1,0 +1,11 @@
+﻿app/(app)/reports/page.tsx(5,24): error TS2305: Module '"@/app/lib/api"' has no exported member 'fetchCategories'.
+app/(app)/reports/page.tsx(5,41): error TS2305: Module '"@/app/lib/api"' has no exported member 'fetchPersons'.
+app/(app)/reports/page.tsx(25,35): error TS7006: Parameter 'a' implicitly has an 'any' type.
+app/(app)/reports/page.tsx(25,38): error TS7006: Parameter 'b' implicitly has an 'any' type.
+app/(app)/reports/page.tsx(26,32): error TS7006: Parameter 'a' implicitly has an 'any' type.
+app/(app)/reports/page.tsx(26,35): error TS7006: Parameter 'b' implicitly has an 'any' type.
+app/(app)/settings/page.tsx(4,28): error TS2307: Cannot find module './UserManagement' or its corresponding type declarations.
+app/(app)/transactions/page.tsx(5,24): error TS2305: Module '"@/app/lib/api"' has no exported member 'fetchTxTypes'.
+app/(app)/transactions/page.tsx(5,38): error TS2305: Module '"@/app/lib/api"' has no exported member 'fetchCategories'.
+app/(app)/transactions/page.tsx(5,55): error TS2305: Module '"@/app/lib/api"' has no exported member 'fetchPersons'.
+app/actions/users.ts(2,10): error TS2305: Module '"@/app/lib/api"' has no exported member 'fetchUsers'.

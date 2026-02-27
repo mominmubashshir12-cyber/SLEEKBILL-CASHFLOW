@@ -1,0 +1,268 @@
+.auth-wrapper {
+    background-color: rgba(20, 22, 35, 0.4);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    border-radius: 20px;
+    box-shadow:
+        0 25px 50px -12px rgba(0, 0, 0, 0.5),
+        0 0 40px rgba(0, 198, 255, 0.1) inset,
+        0 0 20px rgba(0, 198, 255, 0.05);
+    position: relative;
+    overflow: hidden;
+    width: 800px;
+    max-width: 100%;
+    min-height: 500px;
+    transition: all 0.5s ease;
+}
+
+.auth-wrapper.split .form-container {
+    transform: translateX(-100%) !important;
+    opacity: 0 !important;
+}
+
+.auth-wrapper.split .overlay-container {
+    transform: translateX(100%) !important;
+    opacity: 0 !important;
+}
+
+.form-container {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    transition: all 0.7s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+    background-color: transparent;
+}
+
+.sign-in-container {
+    left: 0;
+    width: 50%;
+    z-index: 2;
+    opacity: 1;
+    transform: translateX(0);
+}
+
+.auth-wrapper.toggled .sign-in-container {
+    transform: translateX(100%);
+    opacity: 0;
+    z-index: 1;
+}
+
+.sign-up-container {
+    left: 0;
+    width: 50%;
+    opacity: 0;
+    z-index: 1;
+    transform: translateX(0);
+}
+
+.auth-wrapper.toggled .sign-up-container {
+    transform: translateX(100%);
+    opacity: 1;
+    z-index: 5;
+    animation: show 0.7s cubic-bezier(0.68, -0.55, 0.265, 1.55) forwards;
+}
+
+@keyframes show {
+
+    0%,
+    49.99% {
+        opacity: 0;
+        z-index: 1;
+        transform: translateX(50%);
+    }
+
+    50%,
+    100% {
+        opacity: 1;
+        z-index: 5;
+        transform: translateX(100%);
+    }
+}
+
+.overlay-container {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 50%;
+    height: 100%;
+    overflow: hidden;
+    transition: transform 0.7s cubic-bezier(0.68, -0.55, 0.265, 1.55), clip-path 0.7s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+    z-index: 100;
+    clip-path: polygon(15% 0, 100% 0, 100% 100%, 0 100%);
+    box-shadow: inset 0 0 30px rgba(0, 0, 0, 0.3);
+}
+
+.auth-wrapper.toggled .overlay-container {
+    transform: translateX(-100%);
+    clip-path: polygon(0 0, 85% 0, 100% 100%, 0 100%);
+}
+
+.overlay {
+    background: linear-gradient(135deg, #00c6ff 0%, #0072ff 100%);
+    background-size: 200% 200%;
+    animation: gradientMove 5s ease infinite;
+    color: #FFFFFF;
+    position: relative;
+    left: -100%;
+    height: 100%;
+    width: 200%;
+    transform: translateX(0);
+    transition: transform 0.7s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+}
+
+@keyframes gradientMove {
+    0% {
+        background-position: 0% 50%;
+    }
+
+    50% {
+        background-position: 100% 50%;
+    }
+
+    100% {
+        background-position: 0% 50%;
+    }
+}
+
+.overlay::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: url('data:image/svg+xml;utf8,<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg"><filter id="noiseFilter"><feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="3" stitchTiles="stitch"/></filter><rect width="100%" height="100%" filter="url(%23noiseFilter)"/></svg>');
+    opacity: 0.05;
+    mix-blend-mode: overlay;
+    pointer-events: none;
+}
+
+.auth-wrapper.toggled .overlay {
+    transform: translateX(50%);
+}
+
+.overlay-panel {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    padding: 0 40px;
+    text-align: center;
+    top: 0;
+    height: 100%;
+    width: 50%;
+    transform: translateX(0);
+    transition: transform 0.7s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+}
+
+.overlay-left {
+    transform: translateX(-20%);
+    opacity: 0;
+    transition: all 0.7s ease;
+}
+
+.auth-wrapper.toggled .overlay-left {
+    transform: translateX(0);
+    opacity: 1;
+}
+
+.overlay-right {
+    right: 0;
+    transform: translateX(0);
+    opacity: 1;
+    transition: all 0.7s ease;
+}
+
+.auth-wrapper.toggled .overlay-right {
+    transform: translateX(20%);
+    opacity: 0;
+}
+
+/* Shimmer button effect */
+.btn-shimmer {
+    position: relative;
+    overflow: hidden;
+}
+
+.btn-shimmer::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: -100%;
+    width: 50%;
+    height: 100%;
+    background: linear-gradient(to right, transparent, rgba(255, 255, 255, 0.3), transparent);
+    transform: skewX(-20deg);
+    animation: shimmer 3s infinite;
+}
+
+@keyframes shimmer {
+    0% {
+        left: -100%;
+    }
+
+    20% {
+        left: 200%;
+    }
+
+    100% {
+        left: 200%;
+    }
+}
+
+/* Input Focus animation underline */
+.input-line {
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    width: 0;
+    height: 1px;
+    background: linear-gradient(to right, transparent, #00c6ff, transparent);
+    transition: all 0.4s ease;
+    transform: translateX(-50%);
+}
+
+.input-group:focus-within .input-line {
+    width: 100%;
+    height: 2px;
+    background: linear-gradient(to right, #00c6ff, #0072ff);
+    box-shadow: 0 0 10px rgba(0, 198, 255, 0.5);
+}
+
+.custom-scrollbar::-webkit-scrollbar {
+    width: 4px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+    background: rgba(0, 198, 255, 0.2);
+    border-radius: 4px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: rgba(0, 198, 255, 0.4);
+}
+
+.animate-blob {
+    animation: blob 7s infinite alternate;
+}
+
+@keyframes blob {
+    0% {
+        transform: scale(1);
+    }
+
+    100% {
+        transform: scale(1.1);
+    }
+}
+
+.animation-delay-2000 {
+    animation-delay: 2s;
+}
+
+.animation-delay-4000 {
+    animation-delay: 4s;
+}

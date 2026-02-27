@@ -4,7 +4,7 @@ generator client {
 
 datasource db {
   provider = "sqlite"
-  url      = "file:../src-tauri/data/cashflow_new.db"
+  url      = env("DATABASE_URL")
 }
 
 model Transaction {
@@ -38,6 +38,10 @@ model User {
   username  String   @unique
   password  String
   role      String
+  
+  securityQuestion String?
+  securityAnswer   String? // Hashed
+
   createdAt DateTime @default(now())
 
   transactions Transaction[]
@@ -50,12 +54,14 @@ model TxType {
   direction String        // SQLite does not support Enums, values: "IN", "OUT"
   createdAt DateTime      @default(now())
   txns      Transaction[]
+  recurringTransactions RecurringTransaction[]
 }
 
 model Person {
   id           Int           @id @default(autoincrement())
   name         String        @unique
   transactions Transaction[]
+  recurringTransactions RecurringTransaction[]
   createdAt    DateTime      @default(now())
 }
 
@@ -63,6 +69,7 @@ model Category {
   id           Int           @id @default(autoincrement())
   name         String        @unique
   transactions Transaction[]
+  recurringTransactions RecurringTransaction[]
 }
 
 model AppMeta {
@@ -94,3 +101,26 @@ model DayLedger {
 
   createdAt DateTime @default(now())
 }
+model RecurringTransaction {
+  id         Int      @id @default(autoincrement())
+  amount     Float
+  
+  txTypeId   Int
+  txType     TxType   @relation(fields: [txTypeId], references: [id])
+  
+  personId   Int?
+  person     Person?  @relation(fields: [personId], references: [id])
+  
+  categoryId Int?
+  category   Category? @relation(fields: [categoryId], references: [id])
+  
+  note       String?
+  
+  frequency  String   // 'DAILY', 'WEEKLY', 'MONTHLY'
+  nextRun    DateTime
+  isActive   Boolean  @default(true)
+  
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+

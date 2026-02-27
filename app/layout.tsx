@@ -18,6 +18,9 @@ export const metadata: Metadata = {
 };
 
 import { AuthProvider } from "@/app/context/AuthContext";
+import { ThemeProvider } from "@/app/context/ThemeContext";
+import { CommandPalette } from "@/components/CommandPalette";
+import QuitConfirmationModal from "@/components/QuitConfirmationModal";
 
 export default function RootLayout({
   children,
@@ -26,8 +29,14 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={`${geistSans.variable} ${geistMono.variable} antialiased flex min-h-screen bg-slate-900 text-slate-100`}>
-        <AuthProvider>{children}</AuthProvider>
+      <body className={`${geistSans.variable} ${geistMono.variable} antialiased min-h-screen bg-app-bg text-primary transition-colors duration-300`}>
+        <ThemeProvider>
+          <AuthProvider>
+            <CommandPalette />
+            <QuitConfirmationModal />
+            {children}
+          </AuthProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

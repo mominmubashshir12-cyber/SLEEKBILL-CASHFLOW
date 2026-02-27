@@ -1,60 +1,99 @@
 "use server";
 
-import { prisma } from "@/lib/db";
-import { getOrCreatePerson } from "@/app/actions/person";
-import { createTransaction } from "@/app/actions/transactions";
+import { API_BASE_URL } from "@/app/lib/api";
 
-export async function submitTransaction(formData: FormData, userId: number) {
+async function getOrCreate(endpoint: string, name: string) {
+    if (!name) return null;
     try {
-        const dateStr = String(formData.get("date"));
-        const txDate = new Date(dateStr);
-        const amount = Number(formData.get("amount"));
-        const txTypeId = Number(formData.get("txTypeId"));
-        const note = String(formData.get("note") || "");
+        // 1. Fetch all
+        // efficient enough for small lists, ideally backend supports ?name=X
+        const res = await fetch(`${API_BASE_URL}/${endpoint}`);
+        const list = await res.json();
+        const existing = list.find((item: any) => item.name.toLowerCase() === name.trim().toLowerCase());
 
-        const personName = String(formData.get("person") || "");
-        const person = await getOrCreatePerson(personName);
+        if (existing) return existing.id;
 
-        const categoryName = String(formData.get("category") || "");
-        let categoryId: number | undefined;
-
-        if (categoryName.trim()) {
-            const existingCategory = await prisma.category.findUnique({
-                where: { name: categoryName.trim() },
-            });
-
-            if (!existingCategory) {
-                const category = await prisma.category.create({
-                    data: { name: categoryName.trim() },
-                });
-                categoryId = category.id;
-
-                await (prisma as any).activityLog.create({
-                    data: {
-                        action: "CREATE_CATEGORY",
-                        entity: "Category",
-                        entityId: categoryId,
-                        userId,
-                        description: `Created category ${category.name}`,
-                    },
-                });
-            } else {
-                categoryId = existingCategory.id;
-            }
-        }
-
-        const res = await createTransaction(
-            amount,
-            txTypeId,
-            categoryId!,
-            person?.id,
-            note,
-            userId
-        );
-
-        if (res?.error) return { error: res.error };
-        return { success: true };
-    } catch (e: any) {
-        return { error: e.message || "Failed to submit transaction" };
+        // 2. Create if missing
+        const createRes = await fetch(`${API_BASE_URL}/${endpoint}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: name.trim() })
+        });
+        const newItem = await createRes.json();
+        return newItem.id;
+    } catch (e) {
+        console.error(`Failed to resolve ${endpoint}:`, e);
+        return null;
     }
 }
+
+export const submitTransaction = async (formData: FormData, userId: number) => {
+    try {
+        const date = formData.get('date') as string;
+        const amount = parseFloat(formData.get('amount') as string);
+        const txTypeId = formData.get('txTypeId') as string;
+        const personName = formData.get('person') as string;
+        const categoryName = formData.get('category') as string;
+        const note = formData.get('note') as string;
+
+        const isRecurring = formData.get('isRecurring') === 'on';
+        const frequency = formData.get('frequency') as string;
+
+        // Validation
+        if (!date || isNaN(amount) || !txTypeId) {
+            return { error: 'Missing required fields' };
+        }
+
+        // Resolve names to IDs
+        const personId = await getOrCreate('persons', personName);
+        const categoryId = await getOrCreate('categories', categoryName);
+
+        const payload = {
+            date,
+            amount,
+            txTypeId,
+            personId,
+            categoryId,
+            note,
+            userId
+        };
+
+        // 1. Create Transaction
+        const res = await fetch(`${API_BASE_URL}/transactions`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+
+        if (!res.ok) {
+            const err = await res.json();
+            return { error: err.error || 'Failed to save transaction' };
+        }
+
+        // 2. Create Recurring Schedule if requested
+        if (isRecurring && frequency) {
+            // Calculate next run
+            const nextRun = new Date(date);
+            if (frequency === 'DAILY') nextRun.setDate(nextRun.getDate() + 1);
+            if (frequency === 'WEEKLY') nextRun.setDate(nextRun.getDate() + 7);
+            if (frequency === 'MONTHLY') nextRun.setMonth(nextRun.getMonth() + 1);
+
+            const recurringPayload = {
+                ...payload,
+                frequency,
+                nextRun: nextRun.toISOString()
+            };
+
+            await fetch(`${API_BASE_URL}/recurring`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(recurringPayload)
+            });
+        }
+
+        return { success: true };
+    } catch (e: any) {
+        console.error("Submission error:", e);
+        return { error: e.message || 'Unknown error' };
+    }
+};

@@ -1,31 +1,41 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Horizon Cashflow Manager",
-  "version": "0.1.0",
+  "version": "0.1.112",
   "identifier": "com.horizon.cashflow",
   "build": {
-    "frontendDist": "../public",
     "devUrl": "http://localhost:3000",
     "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": ""
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../out"
   },
   "app": {
     "windows": [
       {
         "title": "Horizon Cashflow Manager",
-        "width": 1100,
-        "height": 720,
+        "width": 1400,
+        "height": 900,
         "resizable": true,
-        "fullscreen": false
+        "fullscreen": true,
+        "decorations": false,
+        "maximized": false
       }
     ],
     "security": {
       "csp": null
-    }
+    },
+    "withGlobalTauri": true
   },
   "bundle": {
     "active": true,
     "targets": "all",
+    "externalBin": [
+      "api-server"
+    ],
+    "resources": [
+      "query_engine-windows.dll.node",
+      "data"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

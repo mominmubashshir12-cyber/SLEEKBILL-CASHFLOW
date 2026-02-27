@@ -1,53 +1,19 @@
-"use server";
-import { prisma } from "@/lib/db";
+import { createUser, deleteUser as apiDeleteUser } from "@/app/lib/api-mutations";
+import { fetchUsers } from "@/app/lib/api";
 
-import { getCurrentUser } from "@/app/actions/auth";
+export const addUser = async (username: string, password: string, role: string) => {
+    return createUser({ username, password, role });
+};
 
-export async function getUsers() {
-    return prisma.user.findMany({
-        orderBy: { username: "asc" },
-        select: { id: true, username: true, role: true }
-    });
-}
+export const deleteUser = async (id: number) => {
+    return apiDeleteUser(id);
+};
 
-export async function addUser(username: string, password: string, role: "ADMIN" | "USER") {
-    const me = await getCurrentUser();
-    if (!me || me.role?.toUpperCase() !== "ADMIN") throw new Error("Not authorized");
+export const getUsers = async () => {
+    return fetchUsers();
+};
 
-    const user = await prisma.user.create({
-        data: { username, password, role },
-    });
-}
-
-export async function deleteUser(id: number) {
-    const me = await getCurrentUser();
-    if (!me || me.role?.toUpperCase() !== "ADMIN") throw new Error("Not authorized");
-
-    // Check if exists
-    const user = await prisma.user.findUnique({ where: { id } });
-    if (!user) return;
-
-    if (user.role === "ADMIN") {
-        const adminCount = await prisma.user.count({
-            where: { role: "ADMIN" },
-        });
-
-        if (adminCount <= 1) {
-            throw new Error("Cannot delete last admin");
-        }
-    }
-
-    await prisma.user.delete({
-        where: { id },
-    });
-
-    await (prisma as any).activityLog.create({
-        data: {
-            action: "DELETE_USER",
-            entity: "User",
-            entityId: id,
-            userId: me.id,
-            description: `Deleted user ${user.username}`,
-        },
-    });
-}
+export const updateUser = async (...args: any[]) => {
+    console.warn("updateUser not implemented");
+    return {} as any;
+};

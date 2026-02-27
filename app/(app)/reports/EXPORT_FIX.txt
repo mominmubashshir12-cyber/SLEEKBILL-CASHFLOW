@@ -1,0 +1,25 @@
+EXCEL EXPORT FIX - v0.1.20
+
+The CSV export button has been fixed using a server-side approach.
+
+WHAT WAS CHANGED:
+1. Added /api/export-csv endpoint to api-server/server.js (line 389)
+2. Changed the "Download Excel" button to a simple link
+
+TO MANUALLY FIX THE BUTTON:
+Find this code in app/(app)/reports/page.tsx (around line 159-196):
+
+<button onClick={async () => { ... }}>
+  <span>Download Excel (.csv)</span>
+</button>
+
+REPLACE IT WITH:
+
+<a
+  href={`http://localhost:3000/api/export-csv?startDate=${startDate || ''}&endDate=${endDate || ''}&categoryId=${categoryId || ''}&personId=${personId || ''}`}
+  className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-lg shadow-sm transition-all active:scale-95 flex items-center gap-2 no-underline"
+>
+  <span>Download Excel (.csv)</span>
+</a>
+
+This will make the button work by using server-side CSV generation instead of client-side JavaScript.

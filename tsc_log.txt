@@ -1,0 +1,21 @@
+﻿app/(app)/dashboard/page.tsx(4,67): error TS2307: Cannot find module '@/app/lib/api' or its corresponding type declarations.
+app/(app)/insights/page.tsx(4,67): error TS2307: Cannot find module '@/app/lib/api' or its corresponding type declarations.
+app/(app)/parties/page.tsx(4,30): error TS2307: Cannot find module '@/app/lib/api' or its corresponding type declarations.
+app/(app)/reports/page.tsx(7,8): error TS2307: Cannot find module '@/app/lib/api' or its corresponding type declarations.
+app/(app)/reports/page.tsx(25,35): error TS7006: Parameter 'a' implicitly has an 'any' type.
+app/(app)/reports/page.tsx(25,38): error TS7006: Parameter 'b' implicitly has an 'any' type.
+app/(app)/reports/page.tsx(26,32): error TS7006: Parameter 'a' implicitly has an 'any' type.
+app/(app)/reports/page.tsx(26,35): error TS7006: Parameter 'b' implicitly has an 'any' type.
+app/(app)/settings/CategoriesManager.tsx(4,45): error TS2307: Cannot find module '@/app/lib/api' or its corresponding type declarations.
+app/(app)/settings/page.tsx(4,28): error TS2307: Cannot find module './UserManagement' or its corresponding type declarations.
+app/(app)/settings/PartiesManager.tsx(4,43): error TS2307: Cannot find module '@/app/lib/api' or its corresponding type declarations.
+app/(app)/settings/SettingsBackup.tsx(4,30): error TS2307: Cannot find module '@/app/lib/api' or its corresponding type declarations.
+app/(app)/transactions/page.tsx(7,8): error TS2307: Cannot find module '@/app/lib/api' or its corresponding type declarations.
+app/(app)/transactions/page.tsx(167,34): error TS18046: 'txs' is of type 'unknown'.
+app/(app)/transactions/page.tsx(167,43): error TS7006: Parameter 'tx' implicitly has an 'any' type.
+app/(app)/transactions/page.tsx(167,47): error TS7006: Parameter 'index' implicitly has an 'any' type.
+app/(app)/transactions/page.tsx(171,57): error TS18046: 'txs' is of type 'unknown'.
+app/actions/formHelpers.ts(3,30): error TS2307: Cannot find module '@/app/lib/api' or its corresponding type declarations.
+app/actions/users.ts(2,28): error TS2307: Cannot find module '@/app/lib/api' or its corresponding type declarations.
+app/utils/pdfGenerator.ts(3,29): error TS2307: Cannot find module '@/app/lib/api' or its corresponding type declarations.
+components/DashboardCharts.tsx(5,30): error TS2307: Cannot find module '@/app/lib/api' or its corresponding type declarations.

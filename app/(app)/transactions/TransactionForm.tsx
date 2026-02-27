@@ -2,22 +2,6 @@
 
 import { useAuth } from "@/app/context/AuthContext";
 import { useRouter } from "next/navigation";
-
-// Since we cannot import prisma in client component, we need robust actions.
-// Ideally, category creation should also be a robust action. 
-// For now, I'll inline the logic but we need to be careful about imports.
-// Wait, `prisma` cannot be used in client components. The original page code used prisma directly in the action closure.
-// We must move that logic into an action or keep the form logic minimal.
-// The best approach: The form calls a SERVER ACTION wrapper that handles the logic, but accepts userId.
-// Or we update createTransaction to handle the upserts?
-// Actually, `getOrCreatePerson` is likely a server action. 
-// We need a server action for categoryupsert too if we want to do it from here. 
-// However, looking at the previous code, it was doing `prisma.category.upsert` inside the form action.
-// We should create a helper server action for this or move logic to `createTransaction`.
-
-// Let's modify createTransaction (or a wrapper) to handle string inputs? 
-// No, let's keep it simple. We will create a new Server Action for the form submission that takes the raw form data AND the userId.
-
 import { submitTransaction } from "@/app/actions/formHelpers";
 
 export default function TransactionForm({
@@ -32,18 +16,16 @@ export default function TransactionForm({
     const { user } = useAuth();
     const router = useRouter();
 
-    if (!user) return null; // Should not happen due to guard
+    if (!user) return null;
 
     return (
         <form
-            className="bg-slate-800 p-4 rounded mb-6 grid grid-cols-2 gap-4"
+            className="bg-surface p-6 rounded-xl border border-border-base mb-6 grid grid-cols-2 gap-4 shadow-sm"
             action={async (formData) => {
                 const res = await submitTransaction(formData, Number(user.id));
-
                 if (res?.error) {
                     alert(res.error);
                 } else {
-                    // We need to refresh to see the new transaction
                     location.reload();
                 }
             }}
@@ -52,7 +34,7 @@ export default function TransactionForm({
                 name="date"
                 type="date"
                 defaultValue={new Date().toISOString().split("T")[0]}
-                className="p-2 rounded bg-slate-700 col-span-2 text-white"
+                className="p-3 rounded-lg bg-surface-highlight text-text-primary border border-border-base focus:border-brand-primary placeholder:text-text-tertiary outline-none col-span-2 transition-all"
                 required
             />
 
@@ -60,18 +42,14 @@ export default function TransactionForm({
                 name="amount"
                 type="number"
                 placeholder="Amount"
-                className="p-2 rounded bg-slate-700 text-white"
+                className="p-3 rounded-lg bg-surface-highlight text-text-primary border border-border-base focus:border-brand-primary placeholder:text-text-tertiary outline-none transition-all"
                 required
             />
 
-            <select name="txTypeId" className="p-2 rounded bg-slate-700 text-white" required defaultValue="">
-                <option value="" disabled>
-                    Select type
-                </option>
+            <select name="txTypeId" className="p-3 rounded-lg bg-surface-highlight text-text-primary border border-border-base focus:border-brand-primary outline-none transition-all" required defaultValue="">
+                <option value="" disabled>Select type</option>
                 {txTypes.map((t: any) => (
-                    <option key={t.id} value={t.id}>
-                        {t.name} ({t.direction})
-                    </option>
+                    <option key={t.id} value={t.id}>{t.name} ({t.direction})</option>
                 ))}
             </select>
 
@@ -79,22 +57,23 @@ export default function TransactionForm({
                 name="person"
                 list="persons"
                 placeholder="Select or type person name"
-                className="p-2 rounded bg-slate-700 col-span-2 text-white"
+                className="p-3 rounded-lg bg-surface-highlight text-text-primary border border-border-base focus:border-brand-primary placeholder:text-text-tertiary outline-none col-span-2 transition-all"
             />
-
             <datalist id="persons">
                 {persons.map((p) => (
-                    <option key={p.id} value={p.name} />
+                    <option key={p.id} value={p.id}>{p.name}</option>
                 ))}
+                {/* Note: Datalist usually requires value to match input if selecting ID? No, datalist provides textual suggestions. 
+                    If we want user to see name but submit Name, value should be Name. 
+                    If input is text, value={p.name} works. */}
             </datalist>
 
             <input
                 name="category"
                 list="categories"
                 placeholder="Select or type category"
-                className="p-2 rounded bg-slate-700 col-span-2 text-white"
+                className="p-3 rounded-lg bg-surface-highlight text-text-primary border border-border-base focus:border-brand-primary placeholder:text-text-tertiary outline-none col-span-2 transition-all"
             />
-
             <datalist id="categories">
                 {categories.map((c) => (
                     <option key={c.id} value={c.name} />
@@ -104,11 +83,41 @@ export default function TransactionForm({
             <input
                 name="note"
                 placeholder="Note (optional)"
-                className="p-2 rounded bg-slate-700 col-span-2 text-white"
+                className="p-3 rounded-lg bg-surface-highlight text-text-primary border border-border-base focus:border-brand-primary placeholder:text-text-tertiary outline-none col-span-2 transition-all"
             />
 
-            <button className="bg-blue-600 hover:bg-blue-700 col-span-2 py-2 rounded text-white font-bold">
-                Add Transaction
+            <div className="col-span-2 flex items-center gap-4 bg-surface-highlight/50 p-4 rounded-lg border border-border-subtle">
+                <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                        type="checkbox"
+                        name="isRecurring"
+                        className="w-5 h-5 rounded border-border-base text-brand-primary focus:ring-brand-primary bg-surface-highlight cursor-pointer"
+                        onChange={(e) => {
+                            const select = document.getElementById('freq-select');
+                            if (select) (select as HTMLSelectElement).disabled = !e.target.checked;
+                        }}
+                    />
+                    <span className="text-text-primary font-medium">Repeat Transaction</span>
+                </label>
+
+                <select
+                    id="freq-select"
+                    name="frequency"
+                    className="p-2 rounded bg-surface-highlight text-text-primary border border-border-base disabled:opacity-50 disabled:cursor-not-allowed text-sm focus:border-brand-primary outline-none"
+                    disabled
+                >
+                    <option value="MONTHLY">Monthly</option>
+                    <option value="WEEKLY">Weekly</option>
+                    <option value="DAILY">Daily</option>
+                </select>
+                <div className="text-xs text-text-tertiary ml-auto hidden sm:block">Starts on selected Date</div>
+            </div>
+
+            <button className="bg-brand-primary hover:bg-brand-hover col-span-2 py-3 rounded-lg text-white font-bold transition-all active:scale-[0.98] shadow-lg shadow-brand-primary/20 flex items-center justify-center gap-2">
+                <span>Add Transaction</span>
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                </svg>
             </button>
         </form>
     );

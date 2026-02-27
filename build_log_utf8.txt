@@ -1,0 +1,8 @@
+﻿
+> cashflow-app@0.1.66 build
+> next build
+
+Γû▓ Next.js 16.1.1 (Turbopack)
+- Environments: .env.production, .env
+
+  Creating an optimized production build ...

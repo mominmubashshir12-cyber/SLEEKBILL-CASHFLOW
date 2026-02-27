@@ -6,6 +6,7 @@ type User = {
     id: string;
     username: string;
     role: string;
+    hasRecovery?: boolean;
 };
 
 type AuthCtx = {
@@ -23,7 +24,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     // restore on load
     useEffect(() => {
-        const saved = localStorage.getItem("cashflow_user");
+        const saved = sessionStorage.getItem("cashflow_user");
         if (saved) {
             try {
                 setUser(JSON.parse(saved));
@@ -35,12 +36,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }, []);
 
     const login = (u: User) => {
-        localStorage.setItem("cashflow_user", JSON.stringify(u));
+        sessionStorage.setItem("cashflow_user", JSON.stringify(u));
         setUser(u);
     };
 
     const logout = () => {
-        localStorage.removeItem("cashflow_user");
+        sessionStorage.removeItem("cashflow_user");
         setUser(null);
     };
 
