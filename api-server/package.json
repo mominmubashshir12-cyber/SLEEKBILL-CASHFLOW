@@ -4,16 +4,19 @@
     "main": "server.js",
     "bin": "server.js",
     "scripts": {
-        "start": "node server.js"
+        "start": "node server.js",
+        "build-sidecar": "pkg . --targets node18-win-x64 --output ../src-tauri/binaries/api-server-x86_64-pc-windows-msvc.exe"
     },
     "dependencies": {
         "@google/generative-ai": "^0.24.1",
-        "@prisma/client": "^5.22.0",
+        "@prisma/client": "5.22.0",
         "bcryptjs": "^3.0.3",
         "cors": "^2.8.5",
         "express": "^4.18.2",
-        "multer": "^2.0.2",
-        "node-cron": "^4.2.1"
+        "multer": "^2.1.0",
+        "node-cron": "^4.2.1",
+        "prisma": "5.22.0",
+        "xlsx": "^0.18.5"
     },
     "pkg": {
         "assets": [

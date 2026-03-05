@@ -27,7 +27,7 @@ async function getOrCreate(endpoint: string, name: string) {
     }
 }
 
-export const submitTransaction = async (formData: FormData, userId: number) => {
+export const submitTransaction = async (formData: FormData, userId: number, force?: boolean) => {
     try {
         const date = formData.get('date') as string;
         const amount = parseFloat(formData.get('amount') as string);
@@ -48,7 +48,7 @@ export const submitTransaction = async (formData: FormData, userId: number) => {
         const personId = await getOrCreate('persons', personName);
         const categoryId = await getOrCreate('categories', categoryName);
 
-        const payload = {
+        const payload: any = {
             date,
             amount,
             txTypeId,
@@ -57,6 +57,11 @@ export const submitTransaction = async (formData: FormData, userId: number) => {
             note,
             userId
         };
+
+        // If force is true, add it to bypass duplicate check
+        if (force) {
+            payload.force = true;
+        }
 
         // 1. Create Transaction
         const res = await fetch(`${API_BASE_URL}/transactions`, {
@@ -67,6 +72,16 @@ export const submitTransaction = async (formData: FormData, userId: number) => {
 
         if (!res.ok) {
             const err = await res.json();
+
+            // Handle duplicate transaction response
+            if (res.status === 409 && err.error === 'DUPLICATE_TRANSACTION') {
+                return {
+                    duplicate: true,
+                    message: err.message,
+                    existingTransaction: err.existingTransaction
+                };
+            }
+
             return { error: err.error || 'Failed to save transaction' };
         }
 

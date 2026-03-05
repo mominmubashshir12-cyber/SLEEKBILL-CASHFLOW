@@ -1,5 +1,10 @@
 use tauri_plugin_shell::ShellExt;
+use tauri_plugin_shell::process::CommandChild;
 use tauri::{Manager, Emitter, AppHandle};
+use std::sync::Mutex;
+
+// Holds the sidecar child process so we can kill it on exit
+struct SidecarChild(Mutex<Option<CommandChild>>);
 
 #[tauri::command]
 async fn check_server_health() -> Result<String, String> {
@@ -53,8 +58,22 @@ async fn api_request(method: String, url: String, body: Option<String>) -> Resul
     }
 }
 
+/// Helper to kill the sidecar child process stored in app state
+fn kill_sidecar(app: &AppHandle) {
+    if let Some(state) = app.try_state::<SidecarChild>() {
+        if let Ok(mut guard) = state.0.lock() {
+            if let Some(child) = guard.take() {
+                eprintln!("Killing API server sidecar process...");
+                let _ = child.kill();
+                eprintln!("API server sidecar killed.");
+            }
+        }
+    }
+}
+
 #[tauri::command]
 async fn force_quit(app: AppHandle) {
+    kill_sidecar(&app);
     app.exit(0);
 }
 
@@ -153,8 +172,11 @@ pub fn run() {
 
           // Spawn the API server
           match cmd.spawn() {
-            Ok((mut rx, _child)) => {
+            Ok((mut rx, child)) => {
               writeln!(log_file, "API server sidecar spawned successfully!").ok();
+              
+              // Store the child handle so we can kill it on app exit
+              app.manage(SidecarChild(Mutex::new(Some(child))));
               
               tauri::async_runtime::spawn(async move {
                 use std::fs::OpenOptions;

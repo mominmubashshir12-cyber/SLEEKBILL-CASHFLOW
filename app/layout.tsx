@@ -19,6 +19,7 @@ export const metadata: Metadata = {
 
 import { AuthProvider } from "@/app/context/AuthContext";
 import { ThemeProvider } from "@/app/context/ThemeContext";
+import { ModalProvider } from "@/app/context/ModalContext";
 import { CommandPalette } from "@/components/CommandPalette";
 import QuitConfirmationModal from "@/components/QuitConfirmationModal";
 
@@ -28,13 +29,15 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className={`${geistSans.variable} ${geistMono.variable} antialiased min-h-screen bg-app-bg text-primary transition-colors duration-300`}>
+    <html lang="en" suppressHydrationWarning>
+      <body className={`${geistSans.variable} ${geistMono.variable} antialiased min-h-screen bg-app-bg text-primary transition-colors duration-300`} suppressHydrationWarning>
         <ThemeProvider>
           <AuthProvider>
-            <CommandPalette />
-            <QuitConfirmationModal />
-            {children}
+            <ModalProvider>
+              <CommandPalette />
+              <QuitConfirmationModal />
+              {children}
+            </ModalProvider>
           </AuthProvider>
         </ThemeProvider>
       </body>

@@ -3,24 +3,40 @@ const cors = require('cors');
 const path = require('path');
 const fs = require('fs');
 
-// --- PKG / Sidecar Support: Load Prisma Engine from side-by-side file ---
+// --- Prisma Engine Path Resolution ---
+// Must run BEFORE any require('@prisma/client') calls (including inside route modules).
 if (process.pkg) {
+    // PKG Sidecar: engine DLL sits next to the executable
     console.log('Running in PKG environment (Sidecar)');
-    // In Tauri, the sidecar executable is in the resource root, and resources are also there.
-    // So looking in path.dirname(process.execPath) is correct.
     const enginePath = path.join(path.dirname(process.execPath), 'query_engine-windows.dll.node');
-
     if (fs.existsSync(enginePath)) {
         process.env.PRISMA_QUERY_ENGINE_LIBRARY = enginePath;
-        console.log('Detected side-by-side Prisma Engine. Setting PRISMA_QUERY_ENGINE_LIBRARY:', enginePath);
+        console.log('PKG: Prisma engine at', enginePath);
     } else {
-        console.error('CRITICAL: Could not find side-by-side Prisma Engine at:', enginePath);
-        // Fallback: Try looking in cwd
         const cwdPath = path.join(process.cwd(), 'query_engine-windows.dll.node');
         if (fs.existsSync(cwdPath)) {
             process.env.PRISMA_QUERY_ENGINE_LIBRARY = cwdPath;
-            console.log('Found engine in CWD:', cwdPath);
+            console.log('PKG fallback: Prisma engine at', cwdPath);
+        } else {
+            console.error('CRITICAL: Could not find Prisma engine (PKG mode)');
         }
+    }
+} else {
+    // Dev / Node.js mode: search the known paths where `prisma generate` outputs the engine
+    const devEnginePaths = [
+        path.join(__dirname, 'node_modules', '.prisma', '.prisma', 'client', 'query_engine-windows.dll.node'),
+        path.join(__dirname, 'node_modules', '.prisma', 'client', 'query_engine-windows.dll.node'),
+        path.join(__dirname, 'prisma', 'query_engine-windows.dll.node'),
+    ];
+    for (const p of devEnginePaths) {
+        if (fs.existsSync(p)) {
+            process.env.PRISMA_QUERY_ENGINE_LIBRARY = p;
+            console.log('Dev: Prisma engine at', p);
+            break;
+        }
+    }
+    if (!process.env.PRISMA_QUERY_ENGINE_LIBRARY) {
+        console.warn('WARNING: Could not locate Prisma query engine DLL. Run: npx prisma generate');
     }
 }
 
@@ -28,7 +44,7 @@ const { PrismaClient } = require('@prisma/client');
 const bcrypt = require('bcryptjs');
 
 const app = express();
-app.use(cors({ origin: '*', methods: ['GET', 'POST', 'PUT', 'DELETE'], allowedHeaders: ['Content-Type', 'Authorization'] }));
+app.use(cors({ origin: '*', methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'], allowedHeaders: ['Content-Type', 'Authorization'] }));
 app.options('*', cors()); // Enable pre-flight
 app.use(express.json({ limit: '50mb' })); // Parse JSON request bodies with increased limit for images
 
@@ -322,6 +338,25 @@ app.post('/api/auth/login', async (req, res) => {
 });
 
 // ==================== USER MANAGEMENT ROUTES ====================
+
+// Register API Routes — with error handling so failures surface as JSON, not HTML
+console.log('[server] Registering SleekBill integration routes...');
+app.use('/api/products', require('./routes/products'));
+app.use('/api/clients', require('./routes/clients'));
+app.use('/api/invoices', require('./routes/invoices'));
+app.use('/api/purchase-bills', require('./routes/purchase-bills'));
+app.use('/api/import', require('./routes/import'));
+app.use('/api/quotes', require('./routes/quotations-new'));
+app.use('/api/delivery-challans', require('./routes/delivery-challans'));
+app.use('/api/credit-notes', require('./routes/credit-notes'));
+app.use('/api/debit-notes', require('./routes/debit-notes'));
+app.use('/api/payments', require('./routes/payments'));
+app.use('/api/business-profile', require('./routes/business-profile'));
+app.use('/api/reports', require('./routes/reports'));
+app.use('/api/flow', require('./routes/flow'));
+app.use('/api/insights', require('./routes/insights'));
+console.log('[server] Route registration complete.');
+
 
 // GET all users (admin only)
 app.get('/api/users', async (req, res) => {
@@ -978,10 +1013,13 @@ app.post('/api/ai/parse', async (req, res) => {
     }
 });
 
+
 // Start Server
 const PORT = process.env.PORT || 3456;
-const server = app.listen(PORT, '0.0.0.0', () => {
-    const logMessage = `
+
+function startServer(retryCount = 0) {
+    const server = app.listen(PORT, '0.0.0.0', () => {
+        const logMessage = `
 ===========================================
 🚀 API SERVER STARTED SUCCESSFULLY
 ===========================================
@@ -993,25 +1031,75 @@ Health Check: http://localhost:${PORT}/api/health-check
 Process ID: ${process.pid}
 ===========================================
 `;
-    console.log(logMessage);
+        console.log(logMessage);
 
-    // Write diagnostic file to confirm server is running
-    try {
-        const diagnosticPath = path.join(process.env.APPDATA || '.', 'HorizonCashflowManager', 'server_running.txt');
-        fs.writeFileSync(diagnosticPath, `Server started at ${new Date().toISOString()}\nPort: ${PORT}\nPID: ${process.pid}\n`);
-        console.log(`✅ Diagnostic file written to: ${diagnosticPath}`);
-    } catch (e) {
-        console.error('❌ Failed to write diagnostic file:', e);
-    }
-});
+        // Write diagnostic file to confirm server is running
+        try {
+            const diagnosticPath = path.join(process.env.APPDATA || '.', 'HorizonCashflowManager', 'server_running.txt');
+            fs.writeFileSync(diagnosticPath, `Server started at ${new Date().toISOString()}\nPort: ${PORT}\nPID: ${process.pid}\n`);
+            console.log(`✅ Diagnostic file written to: ${diagnosticPath}`);
+        } catch (e) {
+            console.error('❌ Failed to write diagnostic file:', e);
+        }
+    });
 
-// Log any server errors
-server.on('error', (err) => {
-    console.error('❌ SERVER ERROR:', err);
-    if (err.code === 'EADDRINUSE') {
-        console.error(`⚠️  Port ${PORT} is already in use!`);
-    }
-});
+    // Handle port-in-use errors with auto-recovery
+    server.on('error', (err) => {
+        console.error('❌ SERVER ERROR:', err);
+        if (err.code === 'EADDRINUSE' && retryCount < 2) {
+            console.log(`⚠️  Port ${PORT} is already in use! Attempting to kill the old process...`);
+
+            // On Windows, find and kill the process occupying the port
+            const { exec } = require('child_process');
+            exec(`netstat -ano | findstr :${PORT} | findstr LISTENING`, (error, stdout) => {
+                if (error || !stdout.trim()) {
+                    console.error('Could not find process on port. Retrying anyway...');
+                    setTimeout(() => startServer(retryCount + 1), 2000);
+                    return;
+                }
+
+                // Parse PID from netstat output (last column)
+                const lines = stdout.trim().split('\n');
+                const pids = new Set();
+                lines.forEach(line => {
+                    const parts = line.trim().split(/\s+/);
+                    const pid = parts[parts.length - 1];
+                    if (pid && pid !== '0' && pid !== String(process.pid)) {
+                        pids.add(pid);
+                    }
+                });
+
+                if (pids.size === 0) {
+                    console.log('No foreign PID found. Retrying in 2s...');
+                    setTimeout(() => startServer(retryCount + 1), 2000);
+                    return;
+                }
+
+                let killed = 0;
+                pids.forEach(pid => {
+                    console.log(`Killing old process PID: ${pid}`);
+                    exec(`taskkill /F /PID ${pid}`, (killErr) => {
+                        killed++;
+                        if (killErr) {
+                            console.error(`Failed to kill PID ${pid}:`, killErr.message);
+                        } else {
+                            console.log(`✅ Killed PID ${pid}`);
+                        }
+                        // After attempting to kill all PIDs, retry starting the server
+                        if (killed === pids.size) {
+                            console.log('Retrying server start in 1.5s...');
+                            setTimeout(() => startServer(retryCount + 1), 1500);
+                        }
+                    });
+                });
+            });
+        } else if (err.code === 'EADDRINUSE') {
+            console.error(`⚠️  Port ${PORT} still in use after retries. Server cannot start.`);
+        }
+    });
+}
+
+startServer();
 
 // Graceful shutdown
 process.on('SIGTERM', async () => {
@@ -1462,7 +1550,7 @@ app.get('/api/summary', async (req, res) => {
 // Create new transaction
 app.post('/api/transactions', async (req, res) => {
     try {
-        const { date, amount, txTypeId, categoryId, personId, note, userId } = req.body;
+        const { date, amount, txTypeId, categoryId, personId, note, userId, force } = req.body;
 
 
 
@@ -1471,6 +1559,45 @@ app.post('/api/transactions', async (req, res) => {
 
         const finalAmount = parseFloat(amount);
         const signedAmount = txType.direction === 'OUT' ? -finalAmount : finalAmount;
+
+        // --- Duplicate Detection (skip if force=true) ---
+        if (!force) {
+            const existingDuplicate = await prisma.transaction.findFirst({
+                where: {
+                    date: new Date(date),
+                    amount: finalAmount,
+                    txTypeId: parseInt(txTypeId),
+                    categoryId: categoryId ? parseInt(categoryId) : null,
+                    personId: personId ? parseInt(personId) : null,
+                },
+                include: {
+                    txType: true,
+                    category: true,
+                    person: true,
+                    user: { select: { username: true } }
+                },
+                orderBy: { createdAt: 'desc' }
+            });
+
+            if (existingDuplicate) {
+                return res.status(409).json({
+                    error: 'DUPLICATE_TRANSACTION',
+                    message: `An identical transaction already exists (created by "${existingDuplicate.user?.username || 'Unknown'}").`,
+                    existingTransaction: {
+                        id: existingDuplicate.id,
+                        date: existingDuplicate.date,
+                        amount: existingDuplicate.amount,
+                        type: existingDuplicate.txType?.name,
+                        direction: existingDuplicate.txType?.direction,
+                        category: existingDuplicate.category?.name || null,
+                        person: existingDuplicate.person?.name || null,
+                        note: existingDuplicate.note,
+                        createdBy: existingDuplicate.user?.username || 'Unknown',
+                        createdAt: existingDuplicate.createdAt,
+                    }
+                });
+            }
+        }
 
         // Valid User ID Logic
         let ownerId = userId ? parseInt(userId) : null;
@@ -2379,6 +2506,7 @@ app.post('/api/transactions/bulk', async (req, res) => {
         const outType = await prisma.txType.findFirst({ where: { direction: 'OUT' } });
 
         let count = 0;
+        let skipped = 0;
 
         // Process sequentially
         for (const t of transactions) {
@@ -2408,6 +2536,22 @@ app.post('/api/transactions/bulk', async (req, res) => {
             const isExpense = amountVal < 0;
             const typeId = isExpense ? (outType ? outType.id : 2) : (inType ? inType.id : 1);
 
+            // --- Duplicate Detection: skip if identical transaction exists ---
+            const existingDuplicate = await prisma.transaction.findFirst({
+                where: {
+                    date: new Date(t.date),
+                    amount: Math.abs(amountVal),
+                    signedAmount: amountVal,
+                    categoryId: catId,
+                    personId: personId
+                }
+            });
+
+            if (existingDuplicate) {
+                skipped++;
+                continue; // Skip duplicate
+            }
+
             await prisma.transaction.create({
                 data: {
                     date: new Date(t.date),
@@ -2423,7 +2567,7 @@ app.post('/api/transactions/bulk', async (req, res) => {
             count++;
         }
 
-        res.json({ success: true, count });
+        res.json({ success: true, count, skipped });
     } catch (e) {
         console.error('Bulk import error:', e);
         res.status(500).json({ error: 'Bulk import failed: ' + e.message });
@@ -2671,3 +2815,34 @@ app.post('/api/quotations/:id/clone', async (req, res) => {
     }
 });
 
+
+// ============================================
+// STATIC FRONTEND SERVING (for mobile access)
+// Must be AFTER all API routes so they take priority
+// ============================================
+const frontendPath = path.join(__dirname, '..', 'out');
+if (fs.existsSync(frontendPath)) {
+    console.log('📱 Serving frontend from:', frontendPath);
+    app.use(express.static(frontendPath));
+    // Catch-all for client-side routing (must be last)
+    app.get('*', (req, res) => {
+        if (req.path.startsWith('/api')) {
+            return res.status(404).json({ error: 'Not found' });
+        }
+        // Try route-specific HTML file first (e.g., /transactions → out/transactions.html)
+        const cleanPath = req.path.replace(/\/$/, '') || '/index';
+        const routeHtml = path.join(frontendPath, cleanPath + '.html');
+        if (fs.existsSync(routeHtml)) {
+            return res.sendFile(routeHtml);
+        }
+        // Try directory index (e.g., /transactions → out/transactions/index.html)
+        const dirIndex = path.join(frontendPath, cleanPath, 'index.html');
+        if (fs.existsSync(dirIndex)) {
+            return res.sendFile(dirIndex);
+        }
+        // Fallback to root index.html
+        res.sendFile(path.join(frontendPath, 'index.html'));
+    });
+} else {
+    console.log('ℹ️  No frontend build found at', frontendPath, '(run "npm run build" for mobile access)');
+}

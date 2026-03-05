@@ -151,7 +151,7 @@ export default function OCRScanPage() {
         }
     };
 
-    const handleCreateTransaction = async () => {
+    const handleCreateTransaction = async (force = false) => {
         if (!amount || !txTypeId) {
             setError('Please enter amount and select transaction type');
             return;
@@ -159,14 +159,45 @@ export default function OCRScanPage() {
 
         setCreating(true);
         try {
-            await createTx({
+            const payload: any = {
                 amount: parseFloat(amount),
                 date: date || new Date().toISOString().split('T')[0],
                 note: note || 'Scanned receipt',
                 txTypeId: parseInt(txTypeId),
                 categoryId: categoryId ? parseInt(categoryId) : undefined,
                 personId: personId ? parseInt(personId) : undefined,
-            });
+            };
+            if (force) payload.force = true;
+
+            const res = await createTx(payload);
+
+            if (res && res.error === 'DUPLICATE_TRANSACTION') {
+                const tx = res.existingTransaction;
+                const txDate = new Date(tx.date).toLocaleDateString('en-IN', {
+                    day: '2-digit', month: 'short', year: 'numeric'
+                });
+
+                const details = [
+                    `📅 Date: ${txDate}`,
+                    `💰 Amount: ₹${tx.amount?.toLocaleString('en-IN')}`,
+                    `📊 Type: ${tx.type || 'N/A'} (${tx.direction || ''})`,
+                    tx.category ? `🏷️ Category: ${tx.category}` : null,
+                    tx.person ? `👤 Party: ${tx.person}` : null,
+                    tx.note ? `📝 Note: ${tx.note}` : null,
+                    ``,
+                    `👤 Created by: ${tx.createdBy}`,
+                    tx.createdAt ? `🕐 Created at: ${new Date(tx.createdAt).toLocaleString('en-IN')}` : null
+                ].filter(Boolean).join('\n');
+
+                const confirmed = window.confirm(
+                    `⚠️ Duplicate Transaction Detected!\n\nAn identical transaction already exists:\n\n${details}\n\nDo you still want to create this transaction?`
+                );
+
+                if (confirmed) {
+                    await handleCreateTransaction(true);
+                }
+                return;
+            }
 
             setCreated(true);
             setTimeout(() => {
@@ -446,7 +477,7 @@ export default function OCRScanPage() {
 
                                 {/* Submit */}
                                 <button
-                                    onClick={handleCreateTransaction}
+                                    onClick={() => handleCreateTransaction()}
                                     disabled={creating || !amount || !txTypeId}
                                     className="w-full py-4 bg-brand-emerald hover:bg-brand-emerald/90 disabled:opacity-50 text-white font-black text-sm uppercase tracking-widest rounded-2xl flex items-center justify-center gap-3 transition-all"
                                 >

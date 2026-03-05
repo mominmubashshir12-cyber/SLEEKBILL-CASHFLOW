@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useModal } from "@/app/context/ModalContext";
 import {
     createCategory,
     deleteCategory,
@@ -11,6 +12,7 @@ export default function CategoryManager({
 }: {
     categories: { id: number; name: string }[];
 }) {
+    const { showConfirm } = useModal();
     const [name, setName] = useState("");
 
     return (
@@ -44,7 +46,7 @@ export default function CategoryManager({
                     <button
                         className="text-red-400 hover:text-red-300"
                         onClick={async () => {
-                            if (confirm("Are you sure?")) {
+                            if (await showConfirm("Are you sure you want to delete this category?", { title: "Delete Category", type: "warning", confirmText: "Delete" })) {
                                 await deleteCategory(c.id);
                                 location.reload();
                             }

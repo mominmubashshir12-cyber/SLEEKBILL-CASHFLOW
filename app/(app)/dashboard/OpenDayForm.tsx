@@ -2,21 +2,23 @@
 
 import { useState } from "react";
 import { openToday } from "@/app/actions/dayLedger";
+import { useModal } from "@/app/context/ModalContext";
 
 export default function OpenDayForm({ suggestedOpening }: { suggestedOpening: number }) {
+    const { showAlert, showConfirm } = useModal();
     const [opening, setOpening] = useState(suggestedOpening);
     const [loading, setLoading] = useState(false);
 
     async function handleSubmit(e: React.FormEvent) {
         e.preventDefault();
-        if (!confirm(`Open day with Opening Balance: ₹${opening}?`)) return;
+        if (!await showConfirm(`Open day with Opening Balance: ₹${opening}?`, { title: "Open Day", type: "info", confirmText: "Open Day" })) return;
 
         setLoading(true);
         try {
             await openToday(Number(opening));
             location.reload();
         } catch (e: any) {
-            alert(e.message);
+            showAlert(e.message, { type: "error" });
             setLoading(false);
         }
     }

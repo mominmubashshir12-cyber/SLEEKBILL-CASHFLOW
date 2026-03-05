@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useModal } from "@/app/context/ModalContext";
 import {
     createTxType,
     deleteTxType,
@@ -11,6 +12,7 @@ export default function TxTypeManager({
 }: {
     types: { id: number; name: string; direction: string }[];
 }) {
+    const { showConfirm } = useModal();
     const [name, setName] = useState("");
     const [direction, setDirection] = useState<"IN" | "OUT">("IN");
 
@@ -56,7 +58,7 @@ export default function TxTypeManager({
                     <button
                         className="text-red-400 hover:text-red-300"
                         onClick={async () => {
-                            if (confirm("Are you sure?")) {
+                            if (await showConfirm("Are you sure you want to delete this transaction type?", { title: "Delete Type", type: "warning", confirmText: "Delete" })) {
                                 await deleteTxType(t.id);
                                 location.reload();
                             }

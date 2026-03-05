@@ -1,47 +1,72 @@
 "use client";
 
 import { useEffect, useState } from 'react';
-import { fetchTransactions, type Transaction, fetchSummary, fetchInsights, type InsightsData, fetchForecast, type ForecastData, fetchCFOAdvice, type CFOData } from '@/app/lib/api';
-import { ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area, XAxis, YAxis, Tooltip, ReferenceLine } from 'recharts';
-import TheOracle from '@/components/TheOracle';
+import {
+    ResponsiveContainer, PieChart, Pie, Cell,
+    AreaChart, Area, XAxis, YAxis, Tooltip, ReferenceLine,
+    ScatterChart, Scatter, ZAxis
+} from 'recharts';
 import MoneyFlowChart from '@/components/MoneyFlowChart';
-import { Shield, TrendingUp, Wallet, Trophy, Zap, Target, Award, Brain, AlertTriangle, AlertOctagon, CheckCircle, PiggyBank, PieChart as PieChartIcon, Activity, Sparkles } from 'lucide-react';
+import { fetchTransactions, type Transaction } from '@/app/lib/api';
+import {
+    Shield, TrendingUp, Trophy, Zap, Target, Award,
+    Brain, AlertTriangle, AlertOctagon, CheckCircle, Activity,
+    Sparkles, Package, Users, ShoppingCart
+} from 'lucide-react';
+
+const API = 'http://localhost:3456/api';
+const fmt = (n: number) => Math.round(n).toLocaleString('en-IN');
+const fmtK = (n: number) => n >= 100000 ? `₹${(n / 100000).toFixed(1)}L` : n >= 1000 ? `₹${(n / 1000).toFixed(0)}k` : `₹${Math.round(n)}`;
+
+interface InsightsFull {
+    overview: {
+        totalRevenue: number; totalPurchases: number; grossProfit: number;
+        totalCollected: number; collectionRate: number;
+        overdueAmount: number; overdueInvoicesCount: number;
+        upcomingBillsAmount: number; pendingReceivables: number; pendingPayables: number;
+        gstLiability: number; gstInputCredit: number;
+        lowStockCount: number; outOfStockCount: number;
+        invoiceCount: number; billCount: number;
+    };
+    monthlyData: { month: string; revenue: number; purchases: number; profit: number; collected: number; paid: number }[];
+    topClients: { id: number; name: string; totalInvoiced: number; totalCollected: number; invoiceCount: number; collectionRate: number; avgPaymentDays: number | null }[];
+    topVendors: { id: number; name: string; totalPurchased: number; totalPaid: number; billCount: number }[];
+    topProducts: { id: number | string; name: string; qtySold: number; revenue: number; currentStock: number | null }[];
+    businessHealth: { score: number; label: string; breakdown: Record<string, number> };
+    predictions: { projectedRevenue: number; projectedExpenses: number; pendingReceivables: number; pendingPayables: number };
+    milestones: { id: string; icon: string; name: string; desc: string }[];
+    architectInsights: { id: string; priority: 'high' | 'medium' | 'low'; title: string; message: string }[];
+    strategic: { avgMonthlyRevenue: number; avgMonthlyPurchases: number; avgMonthlyProfit: number; strategicPeak: { month: string; profit: number } | null };
+}
+
+const HEALTH_COLORS: Record<string, string> = {
+    THRIVING: 'text-emerald-400', STRONG: 'text-teal-400',
+    STABLE: 'text-cyan-400', STRESSED: 'text-amber-400', CRITICAL: 'text-rose-400'
+};
+const HEALTH_BG: Record<string, string> = {
+    THRIVING: 'from-emerald-500/20 to-teal-500/20', STRONG: 'from-teal-500/20 to-cyan-500/20',
+    STABLE: 'from-cyan-500/20 to-blue-500/20', STRESSED: 'from-amber-500/20 to-orange-500/20', CRITICAL: 'from-rose-500/20 to-red-500/20'
+};
 
 export default function InsightsPage() {
+    const [data, setData] = useState<InsightsFull | null>(null);
     const [transactions, setTransactions] = useState<Transaction[]>([]);
-    const [summary, setSummary] = useState<any>(null);
-    const [insights, setInsights] = useState<InsightsData | null>(null);
-    const [forecast, setForecast] = useState<ForecastData | null>(null);
-    const [cfoData, setCfoData] = useState<CFOData | null>(null);
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
-        async function load() {
-            try {
-                // Fetch each data source individually to handle partial failures
-                const [txData, summaryData] = await Promise.all([
-                    fetchTransactions({ limit: 1000 }).catch(e => { console.error("Tx fetch failed", e); return []; }),
-                    fetchSummary().catch(e => { console.error("Summary fetch failed", e); return null; })
-                ]);
-                setTransactions(txData || []);
-                setSummary(summaryData);
-
-                // Fetch insights features separately to isolate errors
-                const [insightsData, forecastData, cfoResponse] = await Promise.all([
-                    fetchInsights().catch(e => { console.error("Insights fetch failed", e); return null; }),
-                    fetchForecast().catch(e => { console.error("Forecast fetch failed", e); return null; }),
-                    fetchCFOAdvice().catch(e => { console.error("CFO fetch failed", e); return null; })
-                ]);
-                setInsights(insightsData);
-                setForecast(forecastData);
-                setCfoData(cfoResponse);
-            } catch (err) {
-                console.error("Failed to load insights", err);
-            } finally {
-                setLoading(false);
-            }
-        }
-        load();
+        setLoading(true);
+        Promise.all([
+            fetch(`${API}/insights/full`)
+                .then(r => r.ok ? r.json() : r.json().then(e => { throw new Error(e.error || 'API Error') }))
+                .catch(err => {
+                    console.error('Insights fetch error:', err);
+                    return null;
+                }),
+            fetchTransactions({ limit: 1000 }).catch(() => [])
+        ]).then(([insightsFull, txs]) => {
+            setData(insightsFull);
+            setTransactions(txs || []);
+        }).finally(() => setLoading(false));
     }, []);
 
     if (loading) return (
@@ -53,68 +78,122 @@ export default function InsightsPage() {
         </div>
     );
 
-    // --- Data Logic ---
-    const totalIncome = transactions.filter(t => t.txType.direction === 'IN').reduce((s, t) => s + Math.abs(t.amount), 0);
-    const totalExpense = transactions.filter(t => t.txType.direction === 'OUT').reduce((s, t) => s + Math.abs(t.amount), 0);
-    const netCashFlow = totalIncome - totalExpense;
-    const savingsRate = totalIncome > 0 ? netCashFlow / totalIncome : 0;
+    const ov = data?.overview;
+    const health = data?.businessHealth;
+    const healthScore = health?.score ?? 0;
+    const healthLabel = health?.label ?? 'STABLE';
+    const monthly = data?.monthlyData ?? [];
+    const topClients = data?.topClients ?? [];
+    const topVendors = data?.topVendors ?? [];
+    const topProducts = data?.topProducts ?? [];
+    const milestones = data?.milestones ?? [];
+    const architect = data?.architectInsights ?? [];
+    const strategic = data?.strategic;
+    const predictions = data?.predictions;
 
-    // Performance Indicator
-    const recentTxns = transactions.slice(0, 30);
-    const oldTxns = transactions.slice(-30);
-    const recentAvg = recentTxns.reduce((s, t) => s + (t.txType.direction === 'IN' ? t.amount : 0), 0) / Math.max(recentTxns.length, 1);
-    const oldAvg = oldTxns.reduce((s, t) => s + (t.txType.direction === 'IN' ? t.amount : 0), 0) / Math.max(oldTxns.length, 1);
-    const growthTrend = oldAvg > 0 ? (recentAvg - oldAvg) / oldAvg : 0;
+    // Predictive flux chart: expected receivables (green) vs payables (red) per month
+    const fluxData = monthly.map(m => ({
+        ...m,
+        expectedIn: m.collected,
+        expectedOut: m.paid,
+    }));
 
-    let score = (savingsRate * 500) + (Math.min(growthTrend, 1) * 300) + 200;
-    score = Math.max(0, Math.min(1000, Math.round(score)));
+    // Scatter data for Client Radar
+    const scatterData = topClients.map(c => ({
+        x: c.totalInvoiced,
+        y: Math.round(c.collectionRate * 100),
+        z: c.invoiceCount,
+        name: c.name,
+        fill: c.collectionRate >= 0.9 ? '#10b981' : c.collectionRate >= 0.6 ? '#f59e0b' : '#f43f5e'
+    }));
 
-    // --- Achievement Engine ---
-    const badges = [];
-    if (savingsRate > 0.2) badges.push({ icon: '🏦', name: 'Master Saver', desc: 'Saving >20% of total revenue.' });
-    if (growthTrend > 0.1) badges.push({ icon: '📈', name: 'Expansionist', desc: 'Growth trend exceeded 10%.' });
-    if (score > 800) badges.push({ icon: '🛡️', name: 'Fortress', desc: 'Financial health is in the top decile.' });
-    if (transactions.length > 100) badges.push({ icon: '📜', name: 'Chronicler', desc: 'Over 100 operations recorded.' });
+    // Max revenue for product bar normalisation
+    const maxProductRevenue = topProducts.length > 0 ? topProducts[0].revenue : 1;
 
-    // --- Sankey ---
-    const incomeBySource: Record<string, number> = {};
-    const expenseByCategory: Record<string, number> = {};
-    transactions.forEach(tx => {
-        const amount = Math.abs(tx.amount);
-        if (tx.txType.direction === 'IN') {
-            const source = tx.person?.name || 'Client';
-            incomeBySource[source] = (incomeBySource[source] || 0) + amount;
-        } else if (tx.txType.direction === 'OUT') {
-            const cat = tx.category?.name || 'Other';
-            expenseByCategory[cat] = (expenseByCategory[cat] || 0) + amount;
-        }
-    });
-
-    const nodes = [
-        ...Object.keys(incomeBySource).map(name => ({ name })),
-        { name: 'Business Vault' },
-        ...Object.keys(expenseByCategory).map(name => ({ name }))
-    ];
-    const nodeMap = new Map(nodes.map((n, i) => [n.name, i]));
-    const vaultIdx = nodeMap.get('Business Vault');
-
-    const links = [
-        ...Object.entries(incomeBySource).map(([name, value]) => ({ source: nodeMap.get(name) as number, target: vaultIdx as number, value })),
-        ...Object.entries(expenseByCategory).map(([name, value]) => ({ source: vaultIdx as number, target: nodeMap.get(name) as number, value }))
-    ];
+    if (!data && !loading) return (
+        <div className="h-full flex flex-col items-center justify-center p-8 text-center">
+            <div className="p-6 bg-rose-500/10 border border-rose-500/20 rounded-[32px] max-w-md">
+                <AlertOctagon className="w-12 h-12 text-rose-500 mx-auto mb-4" />
+                <h2 className="text-xl font-bold text-text-primary mb-2">Analysis Interrupted</h2>
+                <p className="text-text-secondary text-sm mb-6">We encountered an issue while generating your business insights. This could be due to missing data or a temporary server issue.</p>
+                <button
+                    onClick={() => window.location.reload()}
+                    className="px-6 py-3 bg-brand-primary text-white font-bold rounded-2xl hover:scale-105 transition-all"
+                >
+                    Retry Analysis
+                </button>
+            </div>
+            <div className="mt-10 w-full max-w-4xl">
+                <MoneyFlowChart transactions={transactions} />
+            </div>
+        </div>
+    );
 
     return (
         <div className="p-8 space-y-10 max-w-7xl mx-auto pb-20 scrollbar-hide">
+
+            {/* ── Header ── */}
             <header className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
                 <div>
                     <h1 className="text-4xl font-black text-text-primary tracking-tighter mb-2">INSIGHTS LAB <span className="text-brand-primary">🦄</span></h1>
-                    <p className="text-text-secondary font-medium">Advanced algorithmic analysis of your cash ecology.</p>
+                    <p className="text-text-secondary font-medium">Advanced algorithmic analysis of your business intelligence.</p>
                 </div>
-                <TheOracle />
+                {ov && (
+                    <div className="flex gap-4 text-right">
+                        <div className="p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-2xl">
+                            <div className="text-[10px] font-black uppercase tracking-widest text-emerald-400 mb-1">Revenue (12M)</div>
+                            <div className="text-xl font-black text-emerald-300">₹{fmt(ov.totalRevenue)}</div>
+                        </div>
+                        <div className="p-4 bg-rose-500/10 border border-rose-500/20 rounded-2xl">
+                            <div className="text-[10px] font-black uppercase tracking-widest text-rose-400 mb-1">Purchases (12M)</div>
+                            <div className="text-xl font-black text-rose-300">₹{fmt(ov.totalPurchases)}</div>
+                        </div>
+                    </div>
+                )}
             </header>
 
-            {/* Predictive Flux (Forecast Chart) */}
-            {forecast && (
+            {/* ── THE ORACLE ── */}
+            {ov && (
+                <div className="card-premium p-8 rounded-[40px] relative overflow-hidden">
+                    <div className="absolute -top-20 -right-20 w-64 h-64 bg-violet-500/10 rounded-full blur-3xl" />
+                    <div className="relative z-10">
+                        <div className="flex items-center gap-3 mb-6">
+                            <div className="p-3 bg-gradient-to-br from-violet-500/20 to-purple-500/20 rounded-2xl">
+                                <Activity className="w-6 h-6 text-violet-400" />
+                            </div>
+                            <div>
+                                <h2 className="text-xl font-bold text-text-primary">The Oracle</h2>
+                                <p className="text-[10px] font-black text-text-tertiary uppercase tracking-widest">Business Intelligence Alerts</p>
+                            </div>
+                        </div>
+                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                            <div className={`p-5 rounded-3xl border ${ov.overdueAmount > 0 ? 'border-rose-500/30 bg-rose-500/10' : 'border-white/5 bg-white/5'}`}>
+                                <div className="text-[10px] font-black uppercase tracking-widest text-rose-400 mb-2">Overdue Receivables</div>
+                                <div className="text-2xl font-black text-white">₹{fmt(ov.overdueAmount)}</div>
+                                <div className="text-xs text-text-tertiary mt-1">{ov.overdueInvoicesCount} invoice{ov.overdueInvoicesCount !== 1 ? 's' : ''}</div>
+                            </div>
+                            <div className={`p-5 rounded-3xl border ${ov.upcomingBillsAmount > 0 ? 'border-amber-500/30 bg-amber-500/10' : 'border-white/5 bg-white/5'}`}>
+                                <div className="text-[10px] font-black uppercase tracking-widest text-amber-400 mb-2">Upcoming Bills</div>
+                                <div className="text-2xl font-black text-white">₹{fmt(ov.upcomingBillsAmount)}</div>
+                                <div className="text-xs text-text-tertiary mt-1">{ov.billCount} bills total</div>
+                            </div>
+                            <div className={`p-5 rounded-3xl border ${ov.lowStockCount > 0 ? 'border-orange-500/30 bg-orange-500/10' : 'border-white/5 bg-white/5'}`}>
+                                <div className="text-[10px] font-black uppercase tracking-widest text-orange-400 mb-2">Low / Out of Stock</div>
+                                <div className="text-2xl font-black text-white">{ov.lowStockCount + ov.outOfStockCount}</div>
+                                <div className="text-xs text-text-tertiary mt-1">{ov.outOfStockCount} out of stock</div>
+                            </div>
+                            <div className={`p-5 rounded-3xl border ${ov.gstLiability - ov.gstInputCredit > 50000 ? 'border-purple-500/30 bg-purple-500/10' : 'border-white/5 bg-white/5'}`}>
+                                <div className="text-[10px] font-black uppercase tracking-widest text-purple-400 mb-2">Net GST Liability</div>
+                                <div className="text-2xl font-black text-white">₹{fmt(ov.gstLiability - ov.gstInputCredit)}</div>
+                                <div className="text-xs text-text-tertiary mt-1">Credit: ₹{fmt(ov.gstInputCredit)}</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* ── PREDICTIVE FLUX ── */}
+            {monthly.length > 0 && (
                 <div className="card-premium p-8 rounded-[40px] relative overflow-hidden">
                     <div className="absolute -top-20 -right-20 w-64 h-64 bg-cyan-500/10 rounded-full blur-3xl" />
                     <div className="relative z-10">
@@ -125,108 +204,78 @@ export default function InsightsPage() {
                                 </div>
                                 <div>
                                     <h2 className="text-xl font-bold text-text-primary">Predictive Flux</h2>
-                                    <p className="text-[10px] font-black text-text-tertiary uppercase tracking-widest">30-Day Balance Projection</p>
+                                    <p className="text-[10px] font-black text-text-tertiary uppercase tracking-widest">Revenue vs Purchases • 12-Month View</p>
                                 </div>
                             </div>
-                            <div className="text-right">
-                                <div className="text-xs text-text-tertiary uppercase tracking-widest">Projected Close</div>
-                                <div className={`text-2xl font-black ${forecast.projectedClose >= 0 ? 'text-cyan-400' : 'text-rose-400'}`}>
-                                    ₹{forecast.projectedClose.toLocaleString()}
+                            {predictions && (
+                                <div className="text-right hidden md:block">
+                                    <div className="text-xs text-text-tertiary uppercase tracking-widest">Avg Monthly</div>
+                                    <div className="text-xl font-black text-cyan-400">₹{fmt(predictions.projectedRevenue)}</div>
                                 </div>
-                            </div>
+                            )}
                         </div>
-
-                        {forecast.hasDanger && (
-                            <div className="mb-4 p-4 bg-rose-500/10 border border-rose-500/30 rounded-2xl flex items-center gap-3">
-                                <AlertTriangle className="w-5 h-5 text-rose-400" />
-                                <span className="text-sm text-rose-300">Warning: Negative balance predicted on {forecast.dangerDays.slice(0, 3).join(', ')}</span>
-                            </div>
-                        )}
-
                         <div className="h-64">
                             <ResponsiveContainer width="100%" height="100%">
-                                <AreaChart data={forecast.forecast}>
+                                <AreaChart data={fluxData}>
                                     <defs>
-                                        <linearGradient id="forecastGradient" x1="0" y1="0" x2="0" y2="1">
-                                            <stop offset="0%" stopColor="#06b6d4" stopOpacity={0.4} />
-                                            <stop offset="100%" stopColor="#06b6d4" stopOpacity={0} />
+                                        <linearGradient id="greenGrad" x1="0" y1="0" x2="0" y2="1">
+                                            <stop offset="0%" stopColor="#10b981" stopOpacity={0.4} />
+                                            <stop offset="100%" stopColor="#10b981" stopOpacity={0} />
+                                        </linearGradient>
+                                        <linearGradient id="redGrad" x1="0" y1="0" x2="0" y2="1">
+                                            <stop offset="0%" stopColor="#f43f5e" stopOpacity={0.4} />
+                                            <stop offset="100%" stopColor="#f43f5e" stopOpacity={0} />
                                         </linearGradient>
                                     </defs>
-                                    <XAxis dataKey="day" tick={{ fill: '#6b7280', fontSize: 10 }} tickLine={false} axisLine={false} interval={4} />
-                                    <YAxis tick={{ fill: '#6b7280', fontSize: 10 }} tickLine={false} axisLine={false} tickFormatter={(v) => `₹${(v / 1000).toFixed(0)}k`} />
+                                    <XAxis dataKey="month" tick={{ fill: '#6b7280', fontSize: 10 }} tickLine={false} axisLine={false} />
+                                    <YAxis tick={{ fill: '#6b7280', fontSize: 10 }} tickLine={false} axisLine={false} tickFormatter={fmtK} width={60} />
                                     <Tooltip
-                                        contentStyle={{ background: '#1e293b', border: 'none', borderRadius: '12px', boxShadow: '0 4px 20px rgba(0,0,0,0.3)' }}
+                                        contentStyle={{ background: '#1e293b', border: 'none', borderRadius: '12px' }}
                                         labelStyle={{ color: '#94a3b8' }}
-                                        formatter={(value) => [`₹${Number(value).toLocaleString()}`, 'Balance']}
+                                        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                                        formatter={(v: any, name: any) => [`₹${fmt(v ?? 0)}`, name === 'revenue' ? 'Revenue' : name === 'purchases' ? 'Purchases' : name] as any}
                                     />
-                                    <ReferenceLine y={0} stroke="#f43f5e" strokeDasharray="4 4" />
-                                    <Area type="monotone" dataKey="balance" stroke="#06b6d4" strokeWidth={2} fill="url(#forecastGradient)" />
+                                    <ReferenceLine y={0} stroke="#6b7280" strokeDasharray="4 4" />
+                                    <Area type="monotone" dataKey="revenue" stroke="#10b981" strokeWidth={2} fill="url(#greenGrad)" name="revenue" />
+                                    <Area type="monotone" dataKey="purchases" stroke="#f43f5e" strokeWidth={2} fill="url(#redGrad)" name="purchases" />
                                 </AreaChart>
                             </ResponsiveContainer>
                         </div>
-
                         <div className="mt-4 flex items-center gap-6 text-sm">
-                            <div className="flex items-center gap-2">
-                                <div className="w-3 h-3 rounded-full bg-cyan-500" />
-                                <span className="text-text-secondary">Daily Burn: ₹{forecast.dailyBurnRate.toLocaleString()}/day</span>
-                            </div>
+                            <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-full bg-emerald-500" /><span className="text-text-secondary">Revenue (collected)</span></div>
+                            <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-full bg-rose-500" /><span className="text-text-secondary">Purchases (paid)</span></div>
                         </div>
                     </div>
                 </div>
             )}
 
-            {/* The Architect (CFO Advice Board) */}
-            {cfoData && cfoData.advice.length > 0 && (
+            {/* ── THE ARCHITECT ── */}
+            {architect.length > 0 && (
                 <div className="card-premium p-8 rounded-[40px] relative overflow-visible">
                     <div className="absolute -top-20 -left-20 w-64 h-64 bg-purple-500/10 rounded-full blur-3xl" />
                     <div className="relative z-10">
-                        <div className="flex items-center justify-between mb-8">
-                            <div className="flex items-center gap-3">
-                                <div className="p-3 bg-gradient-to-br from-purple-500/20 to-pink-500/20 rounded-2xl">
-                                    <Brain className="w-6 h-6 text-purple-400" />
-                                </div>
-                                <div>
-                                    <h2 className="text-xl font-bold text-text-primary">The Architect</h2>
-                                    <p className="text-[10px] font-black text-text-tertiary uppercase tracking-widest">
-                                        {cfoData.geminiEnabled ? 'AI-Powered Financial Advisory' : 'Rule-Based Financial Advisory'}
-                                    </p>
-                                </div>
+                        <div className="flex items-center gap-3 mb-8">
+                            <div className="p-3 bg-gradient-to-br from-purple-500/20 to-pink-500/20 rounded-2xl">
+                                <Brain className="w-6 h-6 text-purple-400" />
                             </div>
-                            {cfoData.geminiEnabled && (
-                                <span className="px-3 py-1 bg-purple-500/20 text-purple-300 text-[10px] font-black uppercase tracking-widest rounded-full flex items-center gap-1.5">
-                                    <Sparkles className="w-3 h-3" /> Gemini
-                                </span>
-                            )}
+                            <div>
+                                <h2 className="text-xl font-bold text-text-primary">The Architect</h2>
+                                <p className="text-[10px] font-black text-text-tertiary uppercase tracking-widest">Business-Specific Intelligence</p>
+                            </div>
                         </div>
-
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            {cfoData.advice.map((item) => {
-                                const priorityStyles = {
-                                    high: 'border-rose-500/30 bg-rose-500/5',
-                                    medium: 'border-amber-500/30 bg-amber-500/5',
-                                    low: 'border-emerald-500/30 bg-emerald-500/5'
-                                };
-                                const iconColors = {
-                                    high: 'text-rose-400',
-                                    medium: 'text-amber-400',
-                                    low: 'text-emerald-400'
-                                };
-                                const IconComponent = item.priority === 'high' ? AlertOctagon :
-                                    item.priority === 'medium' ? AlertTriangle : CheckCircle;
-
+                            {architect.map(item => {
+                                const styles = { high: 'border-rose-500/30 bg-rose-500/5', medium: 'border-amber-500/30 bg-amber-500/5', low: 'border-emerald-500/30 bg-emerald-500/5' };
+                                const iconColors = { high: 'text-rose-400', medium: 'text-amber-400', low: 'text-emerald-400' };
+                                const Icon = item.priority === 'high' ? AlertOctagon : item.priority === 'medium' ? AlertTriangle : CheckCircle;
                                 return (
-                                    <div key={item.id} className={`p-5 rounded-3xl border ${priorityStyles[item.priority]} transition-all hover:scale-[1.02]`}>
+                                    <div key={item.id} className={`p-5 rounded-3xl border ${styles[item.priority]} hover:scale-[1.02] transition-all`}>
                                         <div className="flex items-start gap-4">
                                             <div className={`p-2.5 rounded-xl bg-white/5 ${iconColors[item.priority]}`}>
-                                                <IconComponent className="w-5 h-5" />
+                                                <Icon className="w-5 h-5" />
                                             </div>
-                                            <div className="flex-1">
-                                                <div className="flex items-center gap-2 mb-1">
-                                                    <h3 className="font-bold text-white">{item.title}</h3>
-                                                    {item.source === 'ai' && (
-                                                        <span className="px-1.5 py-0.5 bg-purple-500/20 text-purple-300 text-[8px] font-black uppercase rounded">AI</span>
-                                                    )}
-                                                </div>
+                                            <div>
+                                                <h3 className="font-bold text-white mb-1">{item.title}</h3>
                                                 <p className="text-sm text-text-secondary leading-relaxed">{item.message}</p>
                                             </div>
                                         </div>
@@ -238,79 +287,67 @@ export default function InsightsPage() {
                 </div>
             )}
 
+            {/* ── HEALTH GAUGE + MILESTONES ── */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                {/* Health Meter */}
                 <div className="card-premium p-8 rounded-[40px] flex flex-col items-center relative overflow-hidden">
-                    <div className="absolute top-0 right-0 p-8 opacity-10">
-                        <Shield className="w-24 h-24 text-brand-primary" />
-                    </div>
-
-                    <h2 className="text-xl font-bold text-text-primary mb-8 self-start">Business Health</h2>
-
+                    <div className="absolute top-0 right-0 p-8 opacity-10"><Shield className="w-24 h-24 text-brand-primary" /></div>
+                    <h2 className="text-xl font-bold text-text-primary mb-6 self-start">Business Health</h2>
                     <div className="relative w-72 h-44">
                         <ResponsiveContainer width="100%" height="100%">
                             <PieChart>
-                                <Pie
-                                    data={[{ value: score }, { value: 1000 - score }]}
-                                    cx="50%"
-                                    cy="100%"
-                                    startAngle={180}
-                                    endAngle={0}
-                                    innerRadius={90}
-                                    outerRadius={110}
-                                    paddingAngle={0}
-                                    dataKey="value"
-                                    stroke="none"
-                                >
-                                    <Cell fill="url(#gaugeGradient)" />
-                                    <Cell fill="rgba(255,255,255,0.05)" />
-                                </Pie>
                                 <defs>
-                                    <linearGradient id="gaugeGradient" x1="0" y1="0" x2="1" y2="0">
+                                    <linearGradient id="gaugeGrad" x1="0" y1="0" x2="1" y2="0">
                                         <stop offset="0%" stopColor="#f43f5e" />
                                         <stop offset="50%" stopColor="#fbbf24" />
                                         <stop offset="100%" stopColor="#10b981" />
                                     </linearGradient>
                                 </defs>
+                                <Pie data={[{ value: healthScore }, { value: 100 - healthScore }]}
+                                    cx="50%" cy="100%" startAngle={180} endAngle={0}
+                                    innerRadius={90} outerRadius={110} paddingAngle={0} dataKey="value" stroke="none">
+                                    <Cell fill="url(#gaugeGrad)" />
+                                    <Cell fill="rgba(255,255,255,0.05)" />
+                                </Pie>
                             </PieChart>
                         </ResponsiveContainer>
                         <div className="absolute inset-x-0 bottom-0 flex flex-col items-center">
-                            <span className="text-6xl font-black text-white tracking-tighter">{score}</span>
-                            <span className={`text-xs font-black uppercase tracking-[0.2em] mt-2 ${score > 700 ? 'text-brand-emerald' : score > 400 ? 'text-yellow-400' : 'text-brand-rose'}`}>
-                                {score > 700 ? 'Robust' : score > 400 ? 'Stable' : 'Critical'}
-                            </span>
+                            <span className="text-6xl font-black text-white tracking-tighter">{healthScore}</span>
+                            <span className={`text-xs font-black uppercase tracking-[0.2em] mt-2 ${HEALTH_COLORS[healthLabel]}`}>{healthLabel}</span>
                         </div>
                     </div>
-
-                    <div className="grid grid-cols-2 gap-4 w-full mt-10">
-                        <div className="p-5 bg-white/5 rounded-3xl border border-white/5">
-                            <div className="flex items-center gap-2 mb-1 text-text-tertiary">
-                                <Wallet className="w-3 h-3" />
-                                <span className="text-[10px] uppercase font-bold tracking-wider">Savings</span>
-                            </div>
-                            <div className="text-xl font-bold text-white">{(savingsRate * 100).toFixed(1)}%</div>
+                    {health && (
+                        <div className="grid grid-cols-2 gap-3 w-full mt-8">
+                            {[
+                                { label: 'Cash', val: health.breakdown.cashScore, max: 20 },
+                                { label: 'Receivables', val: health.breakdown.receivablesScore, max: 20 },
+                                { label: 'Payables', val: health.breakdown.payablesScore, max: 15 },
+                                { label: 'Growth', val: health.breakdown.growthScore, max: 20 },
+                                { label: 'Inventory', val: health.breakdown.inventoryScore, max: 10 },
+                                { label: 'Diversity', val: health.breakdown.diversificationScore, max: 15 },
+                            ].map(f => (
+                                <div key={f.label} className="p-3 bg-white/5 rounded-2xl border border-white/5">
+                                    <div className="flex items-center justify-between mb-1">
+                                        <span className="text-[9px] uppercase font-bold tracking-wider text-text-tertiary">{f.label}</span>
+                                        <span className="text-[9px] font-black text-text-tertiary">{f.val}/{f.max}</span>
+                                    </div>
+                                    <div className="w-full h-1.5 rounded-full bg-white/10">
+                                        <div className="h-full rounded-full bg-gradient-to-r from-rose-500 via-amber-400 to-emerald-500"
+                                            style={{ width: `${(f.val / f.max) * 100}%` }} />
+                                    </div>
+                                </div>
+                            ))}
                         </div>
-                        <div className="p-5 bg-white/5 rounded-3xl border border-white/5">
-                            <div className="flex items-center gap-2 mb-1 text-text-tertiary">
-                                <TrendingUp className="w-3 h-3" />
-                                <span className="text-[10px] uppercase font-bold tracking-wider">Growth</span>
-                            </div>
-                            <div className={`text-xl font-bold ${growthTrend >= 0 ? 'text-brand-emerald' : 'text-brand-rose'}`}>
-                                {(growthTrend * 100).toFixed(1)}%
-                            </div>
-                        </div>
-                    </div>
+                    )}
                 </div>
 
-                {/* Achievements Hall */}
                 <div className="lg:col-span-2 card-premium p-8 rounded-[40px]">
-                    <h2 className="text-xl font-bold text-text-primary mb-8 flex items-center gap-3">
+                    <h2 className="text-xl font-bold text-text-primary mb-6 flex items-center gap-3">
                         <Trophy className="w-6 h-6 text-yellow-400" />
                         Milestones & Badges
                     </h2>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        {badges.map((b, i) => (
-                            <div key={i} className="flex items-center gap-5 p-5 bg-white/5 rounded-[28px] border border-white/5 hover:bg-white/[0.08] transition-colors cursor-default group">
+                        {milestones.map((b) => (
+                            <div key={b.id} className="flex items-center gap-5 p-5 bg-white/5 rounded-[28px] border border-white/5 hover:bg-white/[0.08] transition-colors cursor-default group">
                                 <div className="text-4xl bg-surface p-4 rounded-2xl shadow-inner group-hover:scale-110 transition-transform">{b.icon}</div>
                                 <div>
                                     <h3 className="font-bold text-white text-lg">{b.name}</h3>
@@ -318,17 +355,17 @@ export default function InsightsPage() {
                                 </div>
                             </div>
                         ))}
-                        {badges.length === 0 && (
+                        {milestones.length === 0 && (
                             <div className="col-span-2 p-12 text-center border-2 border-dashed border-white/5 rounded-[28px]">
-                                <p className="text-text-tertiary italic">Gather more financial data to unlock your first achievement.</p>
+                                <p className="text-text-tertiary italic">Keep building your business to unlock achievements.</p>
                             </div>
                         )}
                     </div>
                 </div>
             </div>
 
-            {/* Strategic Insights Section */}
-            {insights && (
+            {/* ── STRATEGIC INSIGHTS ── */}
+            {strategic && ov && (
                 <div className="space-y-6">
                     <div className="flex items-center gap-3">
                         <div className="p-2 bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 rounded-2xl">
@@ -336,75 +373,55 @@ export default function InsightsPage() {
                         </div>
                         <div>
                             <h2 className="text-xl font-bold text-text-primary tracking-tight">Strategic Insights</h2>
-                            <p className="text-[10px] font-black text-text-tertiary uppercase tracking-widest">Historical Performance Analysis • {insights.monthsAnalyzed} Months</p>
+                            <p className="text-[10px] font-black text-text-tertiary uppercase tracking-widest">Last 12 Months Performance</p>
                         </div>
                     </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                        {/* Avg Monthly Turnover Card */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                         <div className="relative overflow-hidden rounded-[32px] p-6 bg-gradient-to-br from-violet-600/20 via-purple-600/10 to-fuchsia-600/20 border border-violet-500/20 group hover:border-violet-500/40 transition-all duration-500">
-                            <div className="absolute -top-16 -right-16 w-48 h-48 bg-violet-500/10 rounded-full blur-3xl group-hover:bg-violet-500/20 transition-all duration-700" />
-                            <div className="absolute -bottom-8 -left-8 w-32 h-32 bg-fuchsia-500/10 rounded-full blur-2xl group-hover:bg-fuchsia-500/15 transition-all duration-700" />
+                            <div className="absolute -top-16 -right-16 w-48 h-48 bg-violet-500/10 rounded-full blur-3xl" />
                             <div className="relative z-10">
                                 <div className="flex items-center gap-3 mb-4">
-                                    <div className="p-2.5 bg-violet-500/20 rounded-xl group-hover:scale-110 transition-transform duration-300">
-                                        <TrendingUp className="w-5 h-5 text-violet-400" />
-                                    </div>
-                                    <span className="text-[10px] font-black text-violet-300/70 uppercase tracking-[0.2em]">Avg Monthly Turnover</span>
+                                    <div className="p-2.5 bg-violet-500/20 rounded-xl"><TrendingUp className="w-5 h-5 text-violet-400" /></div>
+                                    <span className="text-[10px] font-black text-violet-300/70 uppercase tracking-[0.2em]">Avg Monthly Revenue</span>
                                 </div>
-                                <div className="flex items-baseline gap-1">
-                                    <span className="text-violet-300/60 text-xl font-light">₹</span>
-                                    <span className="text-4xl font-black text-transparent bg-clip-text bg-gradient-to-r from-violet-300 to-fuchsia-300 tracking-tighter">
-                                        {insights.avgMonthlyTurnover.toLocaleString()}
-                                    </span>
-                                </div>
-                                <p className="mt-3 text-xs font-medium text-violet-300/50">Average income generated per month based on historical data.</p>
+                                <div className="text-3xl font-black text-violet-200 tracking-tighter">₹{fmt(strategic.avgMonthlyRevenue)}</div>
+                                <p className="mt-2 text-xs text-violet-300/50">From invoices (12M avg)</p>
                             </div>
                         </div>
-
-                        {/* Avg Monthly Profit Card */}
+                        <div className="relative overflow-hidden rounded-[32px] p-6 bg-gradient-to-br from-rose-600/20 via-red-600/10 to-orange-600/20 border border-rose-500/20 group hover:border-rose-500/40 transition-all duration-500">
+                            <div className="absolute -top-16 -right-16 w-48 h-48 bg-rose-500/10 rounded-full blur-3xl" />
+                            <div className="relative z-10">
+                                <div className="flex items-center gap-3 mb-4">
+                                    <div className="p-2.5 bg-rose-500/20 rounded-xl"><ShoppingCart className="w-5 h-5 text-rose-400" /></div>
+                                    <span className="text-[10px] font-black text-rose-300/70 uppercase tracking-[0.2em]">Avg Monthly Purchases</span>
+                                </div>
+                                <div className="text-3xl font-black text-rose-200 tracking-tighter">₹{fmt(strategic.avgMonthlyPurchases)}</div>
+                                <p className="mt-2 text-xs text-rose-300/50">From purchase bills (12M)</p>
+                            </div>
+                        </div>
                         <div className="relative overflow-hidden rounded-[32px] p-6 bg-gradient-to-br from-emerald-600/20 via-green-600/10 to-teal-600/20 border border-emerald-500/20 group hover:border-emerald-500/40 transition-all duration-500">
-                            <div className="absolute -top-16 -right-16 w-48 h-48 bg-emerald-500/10 rounded-full blur-3xl group-hover:bg-emerald-500/20 transition-all duration-700" />
-                            <div className="absolute -bottom-8 -left-8 w-32 h-32 bg-teal-500/10 rounded-full blur-2xl group-hover:bg-teal-500/15 transition-all duration-700" />
+                            <div className="absolute -top-16 -right-16 w-48 h-48 bg-emerald-500/10 rounded-full blur-3xl" />
                             <div className="relative z-10">
                                 <div className="flex items-center gap-3 mb-4">
-                                    <div className="p-2.5 bg-emerald-500/20 rounded-xl group-hover:scale-110 transition-transform duration-300">
-                                        <Target className="w-5 h-5 text-emerald-400" />
-                                    </div>
-                                    <span className="text-[10px] font-black text-emerald-300/70 uppercase tracking-[0.2em]">Avg Monthly Profit</span>
+                                    <div className="p-2.5 bg-emerald-500/20 rounded-xl"><Target className="w-5 h-5 text-emerald-400" /></div>
+                                    <span className="text-[10px] font-black text-emerald-300/70 uppercase tracking-[0.2em]">Gross Profit</span>
                                 </div>
-                                <div className="flex items-baseline gap-1">
-                                    <span className="text-emerald-300/60 text-xl font-light">₹</span>
-                                    <span className={`text-4xl font-black tracking-tighter ${insights.avgMonthlyProfit >= 0 ? 'text-transparent bg-clip-text bg-gradient-to-r from-emerald-300 to-teal-300' : 'text-rose-400'}`}>
-                                        {insights.avgMonthlyProfit >= 0 ? '+' : ''}{insights.avgMonthlyProfit.toLocaleString()}
-                                    </span>
+                                <div className={`text-3xl font-black tracking-tighter ${ov.grossProfit >= 0 ? 'text-emerald-200' : 'text-rose-300'}`}>
+                                    {ov.grossProfit >= 0 ? '+' : ''}₹{fmt(ov.grossProfit)}
                                 </div>
-                                <p className="mt-3 text-xs font-medium text-emerald-300/50">Net profit after expenses, averaged across all months.</p>
+                                <p className="mt-2 text-xs text-emerald-300/50">Collection rate: {(ov.collectionRate * 100).toFixed(1)}%</p>
                             </div>
                         </div>
-
-                        {/* Highest Month Card */}
-                        {insights.highestMonth && (
+                        {strategic.strategicPeak && (
                             <div className="relative overflow-hidden rounded-[32px] p-6 bg-gradient-to-br from-amber-600/20 via-orange-600/10 to-yellow-600/20 border border-amber-500/20 group hover:border-amber-500/40 transition-all duration-500">
-                                <div className="absolute -top-16 -right-16 w-48 h-48 bg-amber-500/10 rounded-full blur-3xl group-hover:bg-amber-500/20 transition-all duration-700" />
-                                <div className="absolute -bottom-8 -left-8 w-32 h-32 bg-yellow-500/10 rounded-full blur-2xl group-hover:bg-yellow-500/15 transition-all duration-700" />
+                                <div className="absolute -top-16 -right-16 w-48 h-48 bg-amber-500/10 rounded-full blur-3xl" />
                                 <div className="relative z-10">
                                     <div className="flex items-center gap-3 mb-4">
-                                        <div className="p-2.5 bg-amber-500/20 rounded-xl group-hover:scale-110 transition-transform duration-300">
-                                            <Award className="w-5 h-5 text-amber-400" />
-                                        </div>
+                                        <div className="p-2.5 bg-amber-500/20 rounded-xl"><Award className="w-5 h-5 text-amber-400" /></div>
                                         <span className="text-[10px] font-black text-amber-300/70 uppercase tracking-[0.2em]">Strategic Peak</span>
                                     </div>
-                                    <div className="text-2xl font-black text-transparent bg-clip-text bg-gradient-to-r from-amber-300 to-yellow-300 tracking-tight">
-                                        {insights.highestMonth.label}
-                                    </div>
-                                    <div className="mt-2 flex items-baseline gap-1">
-                                        <span className="text-amber-300/60 text-sm font-light">Profit: ₹</span>
-                                        <span className="text-xl font-bold text-amber-200">
-                                            {insights.highestMonth.profit.toLocaleString()}
-                                        </span>
-                                    </div>
-                                    <p className="mt-3 text-xs font-medium text-amber-300/50">Your best performing month with highest net profit.</p>
+                                    <div className="text-2xl font-black text-amber-200 tracking-tight">{strategic.strategicPeak.month}</div>
+                                    <div className="mt-2 text-sm text-amber-300/70">Net profit: ₹{fmt(strategic.strategicPeak.profit)}</div>
                                 </div>
                             </div>
                         )}
@@ -412,7 +429,103 @@ export default function InsightsPage() {
                 </div>
             )}
 
-            {/* Money Flow Visualizer */}
+            {/* ── PRODUCT INTELLIGENCE ── */}
+            {topProducts.length > 0 && (
+                <div className="card-premium p-8 rounded-[40px] relative overflow-hidden">
+                    <div className="absolute -top-20 -left-20 w-64 h-64 bg-blue-500/10 rounded-full blur-3xl" />
+                    <div className="relative z-10">
+                        <div className="flex items-center gap-3 mb-8">
+                            <div className="p-3 bg-gradient-to-br from-blue-500/20 to-cyan-500/20 rounded-2xl">
+                                <Package className="w-6 h-6 text-blue-400" />
+                            </div>
+                            <div>
+                                <h2 className="text-xl font-bold text-text-primary">Product Intelligence</h2>
+                                <p className="text-[10px] font-black text-text-tertiary uppercase tracking-widest">Top Products by Revenue • 12 Months</p>
+                            </div>
+                        </div>
+                        <div className="space-y-3">
+                            {topProducts.map((p, i) => (
+                                <div key={String(p.id)} className="flex items-center gap-4 group">
+                                    <div className="w-6 text-[10px] font-black text-text-tertiary text-right flex-shrink-0">{i + 1}</div>
+                                    <div className="flex-1 min-w-0">
+                                        <div className="flex items-center justify-between mb-1">
+                                            <span className="text-sm font-bold text-text-primary truncate">{p.name}</span>
+                                            <span className="text-sm font-black text-text-primary ml-4 flex-shrink-0">₹{fmt(p.revenue)}</span>
+                                        </div>
+                                        <div className="w-full h-2 rounded-full bg-white/5">
+                                            <div className="h-full rounded-full bg-gradient-to-r from-blue-500 to-cyan-400 transition-all duration-500"
+                                                style={{ width: `${(p.revenue / maxProductRevenue) * 100}%` }} />
+                                        </div>
+                                        <div className="flex gap-4 mt-1">
+                                            <span className="text-[10px] text-text-tertiary">Qty sold: {Math.round(p.qtySold)}</span>
+                                            {p.currentStock !== null && (
+                                                <span className="text-[10px] text-text-tertiary">Stock: {Math.round(p.currentStock)}</span>
+                                            )}
+                                        </div>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* ── CLIENT RADAR ── */}
+            {scatterData.length > 0 && (
+                <div className="card-premium p-8 rounded-[40px] relative overflow-hidden">
+                    <div className="absolute -top-20 -right-20 w-64 h-64 bg-teal-500/10 rounded-full blur-3xl" />
+                    <div className="relative z-10">
+                        <div className="flex items-center gap-3 mb-8">
+                            <div className="p-3 bg-gradient-to-br from-teal-500/20 to-emerald-500/20 rounded-2xl">
+                                <Users className="w-6 h-6 text-teal-400" />
+                            </div>
+                            <div>
+                                <h2 className="text-xl font-bold text-text-primary">Client Radar</h2>
+                                <p className="text-[10px] font-black text-text-tertiary uppercase tracking-widest">Revenue vs Collection Rate • Bubble = Invoice Count</p>
+                            </div>
+                        </div>
+                        <div className="h-72">
+                            <ResponsiveContainer width="100%" height="100%">
+                                <ScatterChart margin={{ top: 20, right: 20, bottom: 20, left: 20 }}>
+                                    <XAxis dataKey="x" name="Invoiced" tickFormatter={fmtK} tick={{ fill: '#6b7280', fontSize: 10 }} tickLine={false} axisLine={false} label={{ value: 'Total Invoiced', fill: '#6b7280', fontSize: 10, position: 'insideBottom', offset: -10 }} />
+                                    <YAxis dataKey="y" name="Collection %" domain={[0, 100]} tick={{ fill: '#6b7280', fontSize: 10 }} tickLine={false} axisLine={false} label={{ value: 'Collection %', fill: '#6b7280', fontSize: 10, angle: -90, position: 'insideLeft' }} />
+                                    <ZAxis dataKey="z" range={[60, 400]} name="Invoices" />
+                                    <Tooltip cursor={false}
+                                        contentStyle={{ background: '#1e293b', border: 'none', borderRadius: '12px' }}
+                                        content={({ payload }) => {
+                                            if (!payload || !payload.length) return null;
+                                            const d = payload[0].payload;
+                                            return (
+                                                <div className="p-3 bg-[#1e293b] rounded-xl text-xs">
+                                                    <p className="font-bold text-white mb-1">{d.name}</p>
+                                                    <p className="text-text-secondary">Invoiced: ₹{fmt(d.x)}</p>
+                                                    <p className="text-text-secondary">Collection: {d.y}%</p>
+                                                    <p className="text-text-secondary">Invoices: {d.z}</p>
+                                                </div>
+                                            );
+                                        }}
+                                    />
+                                    <ReferenceLine y={90} stroke="#10b981" strokeDasharray="4 4" strokeOpacity={0.4} />
+                                    <ReferenceLine y={60} stroke="#f59e0b" strokeDasharray="4 4" strokeOpacity={0.4} />
+                                    <Scatter data={scatterData} fill="#10b981"
+                                        shape={(props: any) => {
+                                            const { cx, cy, fill } = props;
+                                            return <circle cx={cx} cy={cy} r={props.r || 8} fill={props.payload.fill} fillOpacity={0.7} stroke={props.payload.fill} strokeWidth={1.5} />;
+                                        }}
+                                    />
+                                </ScatterChart>
+                            </ResponsiveContainer>
+                        </div>
+                        <div className="flex gap-6 mt-2 justify-center">
+                            <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-full bg-emerald-500" /><span className="text-xs text-text-secondary">≥90% collected</span></div>
+                            <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-full bg-amber-500" /><span className="text-xs text-text-secondary">60–90%</span></div>
+                            <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-full bg-rose-500" /><span className="text-xs text-text-secondary">&lt;60%</span></div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* ── CAPITAL COSMOLOGY ── */}
             <MoneyFlowChart transactions={transactions} />
         </div>
     );

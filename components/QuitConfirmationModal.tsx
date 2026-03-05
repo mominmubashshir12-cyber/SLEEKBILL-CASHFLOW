@@ -9,18 +9,40 @@ export default function QuitConfirmationModal() {
     const [isOpen, setIsOpen] = useState(false);
 
     useEffect(() => {
-        // Listen for the custom "request-close" event emitted from the Rust backend
-        const unlisten = listen("request-close", () => {
-            setIsOpen(true);
-        });
+        let unlistenFn: (() => void) | undefined;
+
+        const setupListener = async () => {
+            try {
+                // Check if we are running inside Tauri
+                if (typeof window !== 'undefined' && ("__TAURI__" in window || "__TAURI_INTERNALS__" in window)) {
+                    unlistenFn = await listen("request-close", () => {
+                        setIsOpen(true);
+                    });
+                }
+            } catch (err) {
+                console.warn("Tauri listen not available", err);
+            }
+        };
+
+        setupListener();
 
         return () => {
-            unlisten.then(f => f());
+            if (unlistenFn) unlistenFn();
         };
     }, []);
 
     const handleConfirmQuit = async () => {
-        await invoke("force_quit");
+        try {
+            if (typeof window !== 'undefined' && ("__TAURI__" in window || "__TAURI_INTERNALS__" in window)) {
+                await invoke("force_quit");
+            } else {
+                console.log("Mock quit: Not in Tauri environment");
+                setIsOpen(false);
+            }
+        } catch (err) {
+            console.error("Failed to quit", err);
+            setIsOpen(false);
+        }
     };
 
     const handleCancel = () => {
@@ -46,7 +68,7 @@ export default function QuitConfirmationModal() {
 
                 <button
                     onClick={handleCancel}
-                    className="absolute top-4 right-4 text-gray-400 hover:text-white transition-colors"
+                    className="absolute top-4 right-4 text-text-tertiary hover:text-text-primary transition-colors"
                 >
                     <X className="w-5 h-5" />
                 </button>
@@ -58,14 +80,14 @@ export default function QuitConfirmationModal() {
                     </div>
 
                     <h2 className="text-xl font-bold tracking-tight text-white mb-2">Exit Horizon?</h2>
-                    <p className="text-sm text-gray-400 font-medium leading-relaxed mb-8">
+                    <p className="text-sm text-text-tertiary font-medium leading-relaxed mb-8">
                         Are you sure you want to quit the application? Any unsaved changes may be lost.
                     </p>
 
                     <div className="flex items-center gap-3">
                         <button
                             onClick={handleCancel}
-                            className="flex-1 py-3 px-4 rounded-xl font-semibold text-sm text-gray-300 bg-gray-800 hover:bg-gray-700 hover:text-white border border-gray-700 hover:border-gray-600 transition-all active:scale-[0.98]"
+                            className="flex-1 py-3 px-4 rounded-xl font-semibold text-sm text-text-secondary bg-surface hover:bg-surface-hover hover:text-text-primary border border-border-base hover:border-brand-primary/50 transition-all active:scale-[0.98]"
                         >
                             Cancel
                         </button>

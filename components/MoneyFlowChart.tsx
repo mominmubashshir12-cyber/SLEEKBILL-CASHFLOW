@@ -10,6 +10,11 @@ interface Props {
 export default function MoneyFlowChart({ transactions }: Props) {
     const [hoveredNode, setHoveredNode] = useState<string | null>(null);
 
+    // Truncate long names to prevent edge overflow
+    const truncateName = (name: string, maxLen = 12) => {
+        return name.length > maxLen ? name.slice(0, maxLen).trimEnd() + '…' : name;
+    };
+
     // --- 1. Data Processing Engine ---
     const { nodes, totalFlow } = useMemo(() => {
         const incomeMap: Record<string, number> = {};
@@ -215,7 +220,8 @@ export default function MoneyFlowChart({ transactions }: Props) {
                             >
                                 <circle r="6" fill="#10b981" filter="url(#glow)" className="transition-all duration-300 group-hover:r-8" />
                                 <text x="-20" y="4" textAnchor="end" className="fill-text-secondary font-bold text-[10px] uppercase tracking-wider transition-all duration-300 group-hover:fill-emerald-400 group-hover:text-sm">
-                                    {node.name}
+                                    {truncateName(node.name)}
+                                    <title>{node.name}</title>
                                 </text>
                                 <text x="-20" y="18" textAnchor="end" className="fill-text-tertiary font-medium text-[10px]">
                                     ₹{node.value.toLocaleString()}
@@ -238,7 +244,8 @@ export default function MoneyFlowChart({ transactions }: Props) {
                             >
                                 <circle r="6" fill="#f43f5e" filter="url(#glow)" className="transition-all duration-300 group-hover:r-8" />
                                 <text x="20" y="4" textAnchor="start" className="fill-text-secondary font-bold text-[10px] uppercase tracking-wider transition-all duration-300 group-hover:fill-rose-400 group-hover:text-sm">
-                                    {node.name}
+                                    {truncateName(node.name)}
+                                    <title>{node.name}</title>
                                 </text>
                                 <text x="20" y="18" textAnchor="start" className="fill-text-tertiary font-medium text-[10px]">
                                     ₹{node.value.toLocaleString()}

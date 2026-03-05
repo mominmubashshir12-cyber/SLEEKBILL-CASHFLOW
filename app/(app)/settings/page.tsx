@@ -8,6 +8,8 @@ import SettingsBackup from './SettingsBackup';
 
 import ImportManager from './ImportManager';
 
+import Link from 'next/link';
+
 export default function SettingsPage() {
     const [showCategoriesModal, setShowCategoriesModal] = useState(false);
     const [showPartiesModal, setShowPartiesModal] = useState(false);
@@ -21,6 +23,31 @@ export default function SettingsPage() {
             <ImportManager />
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {/* Business Profile Card */}
+                <div className="bg-surface p-6 rounded-xl border border-border-base shadow-sm hover:shadow-md transition-shadow">
+                    <div className="flex items-start gap-4">
+                        <div className="p-3 bg-blue-500/10 rounded-lg">
+                            <svg className="w-6 h-6 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                            </svg>
+                        </div>
+                        <div className="flex-1">
+                            <h2 className="text-xl font-bold text-text-primary mb-2">Business Profile</h2>
+                            <p className="text-text-secondary text-sm mb-4">
+                                Manage your company details, tax info, prefixes, and bank details.
+                            </p>
+                            <Link href="/settings/business"
+                                className="inline-flex bg-blue-600 hover:bg-blue-700 text-white font-medium px-4 py-2 rounded-lg transition-all active:scale-95 items-center gap-2"
+                            >
+                                Edit Profile
+                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                                </svg>
+                            </Link>
+                        </div>
+                    </div>
+                </div>
+
                 {/* Categories Card */}
                 <div className="bg-surface p-6 rounded-xl border border-border-base shadow-sm hover:shadow-md transition-shadow">
                     <div className="flex items-start gap-4">

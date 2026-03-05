@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Horizon Cashflow Manager",
-  "version": "0.1.112",
+  "version": "0.1.124",
   "identifier": "com.horizon.cashflow",
   "build": {
     "devUrl": "http://localhost:3000",

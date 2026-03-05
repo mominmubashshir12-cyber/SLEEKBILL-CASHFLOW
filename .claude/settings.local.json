@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm run tauri build)",
+      "Bash(ls \"C:\\\\Users\\\\USER\\\\Desktop\\\\cashflow-app\\\\out\\\\\\(app\\)\\\\invoices\"\" 2>/dev/null || echo \"no dir\"; ls \"C:UsersUSERDesktopcashflow-appout_nextdata\"\")",
+      "Bash(for dir in invoices quotes delivery-challans purchase-bills items clients parties)",
+      "Bash(do echo \"$dir:\")",
+      "Read(//c/Users/USER/Desktop/cashflow-app/app/**)",
+      "Bash(done)",
+      "Bash(ls \"c:/Users/USER/Desktop/cashflow-app/app/\\(app\\)/invoices/[id]/\")",
+      "Bash(ls \"c:/Users/USER/Desktop/cashflow-app/app/\\(app\\)/quotes/[id]/\")",
+      "Bash(ls \"c:/Users/USER/Desktop/cashflow-app/app/\\(app\\)/delivery-challans/[id]/\")",
+      "Bash(ls \"c:/Users/USER/Desktop/cashflow-app/app/\\(app\\)/purchase-bills/[id]/\")",
+      "Bash(ls \"c:/Users/USER/Desktop/cashflow-app/app/\\(app\\)/items/[id]/\")",
+      "Bash(npm run build-sidecar)"
+    ]
+  }
+}

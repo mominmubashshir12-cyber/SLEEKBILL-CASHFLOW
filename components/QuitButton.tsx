@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useModal } from "@/app/context/ModalContext";
 
 export default function QuitButton() {
+    const { showAlert, showConfirm } = useModal();
     const [isTauri, setIsTauri] = useState(false);
 
     useEffect(() => {
@@ -16,12 +18,12 @@ export default function QuitButton() {
             // alert("Quit clicked. Checking environment...");
 
             if (!isTauri) {
-                alert("Not running in Tauri desktop environment.");
+                showAlert("Not running in Tauri desktop environment.", { type: "info" });
                 return;
             }
 
             // Show confirmation dialog
-            if (!window.confirm("Are you sure you want to quit the application?")) {
+            if (!await showConfirm("Are you sure you want to quit the application?", { title: "Quit Application", type: "warning", confirmText: "Quit" })) {
                 return;
             }
 
@@ -31,7 +33,7 @@ export default function QuitButton() {
             await win.close();
         } catch (error) {
             console.error("Quit error:", error);
-            alert("Error quitting: " + (error instanceof Error ? error.message : String(error)));
+            showAlert("Error quitting: " + (error instanceof Error ? error.message : String(error)), { type: "error" });
         }
     };
 
@@ -39,7 +41,7 @@ export default function QuitButton() {
         // Render in browser for visibility, but with alert behavior
         return (
             <button
-                onClick={() => alert("This quit button works in the desktop application.")}
+                onClick={() => showAlert("This quit button works in the desktop application.", { type: "info" })}
                 className="px-3 py-1.5 rounded-lg bg-red-900/10 hover:bg-red-900/20 text-red-400/70 hover:text-red-300 transition-all duration-200 text-xs font-medium border border-red-900/20"
                 title="Quit Application (Desktop Only)"
             >

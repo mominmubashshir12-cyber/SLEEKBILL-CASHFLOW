@@ -1,5 +1,6 @@
 @import "tailwindcss";
 
+/* @tailwind base; @tailwind components; @tailwind utilities; */
 @theme {
     --color-app-bg: var(--color-app-bg);
     --color-surface: var(--color-surface);
@@ -120,20 +121,41 @@ body {
 
 /* Scrollbar */
 ::-webkit-scrollbar {
-    width: 8px;
+    width: 10px;
+    height: 10px;
 }
 
 ::-webkit-scrollbar-track {
-    background: #0b0f1a;
+    background: var(--color-app-bg);
 }
 
 ::-webkit-scrollbar-thumb {
-    background: #1e263d;
+    background: var(--color-border-bright);
     border-radius: 10px;
+    border: 2px solid var(--color-app-bg);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-    background: #2d3855;
+    background: var(--color-text-secondary);
+}
+
+.custom-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border-bright) transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar {
+    height: 8px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+    background: var(--color-surface-highlight);
+    border-radius: 20px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+    background: var(--color-border-bright);
+    border-radius: 20px;
 }
 
 .scrollbar-hide::-webkit-scrollbar {
@@ -147,7 +169,29 @@ body {
     /* Firefox */
 }
 
-/* Fix for native inputs in dark mode */
-input[type="date"]::-webkit-calendar-picker-indicator {
+
+/* Fix for native inputs */
+.dark input[type="date"]::-webkit-calendar-picker-indicator {
     filter: invert(1);
+}
+
+/* Hide number input spinners */
+input::-webkit-outer-spin-button,
+input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    margin: 0;
+}
+
+
+input[type="number"] {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+}
+
+/* Hide datalist arrow */
+input::-webkit-calendar-picker-indicator {
+    display: none !important;
 }

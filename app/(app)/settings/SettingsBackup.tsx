@@ -2,8 +2,10 @@
 
 import { useState } from 'react';
 import { API_BASE_URL } from '@/app/lib/api';
+import { useModal } from '@/app/context/ModalContext';
 
 export default function SettingsBackup() {
+    const { showAlert, showConfirm } = useModal();
     const [restoring, setRestoring] = useState(false);
 
     const handleBackup = () => {
@@ -13,7 +15,7 @@ export default function SettingsBackup() {
     const handleRestore = async (e: React.ChangeEvent<HTMLInputElement>) => {
         if (!e.target.files?.[0]) return;
 
-        if (!confirm("WARNING: This will overwrite ALL current data with the backup file. This action cannot be undone. Are you sure?")) {
+        if (!await showConfirm("WARNING: This will overwrite ALL current data with the backup file. This action cannot be undone. Are you sure?", { title: "Restore Backup", type: "error", confirmText: "Restore" })) {
             e.target.value = ''; // Reset input
             return;
         }
@@ -34,10 +36,10 @@ export default function SettingsBackup() {
                 throw new Error(data.error || 'Restore failed');
             }
 
-            alert("Restore successful! The application will reload.");
+            await showAlert("Restore successful! The application will reload.", { type: "success" });
             window.location.reload();
         } catch (err: any) {
-            alert(err.message);
+            showAlert(err.message, { type: "error" });
         } finally {
             setRestoring(false);
             e.target.value = '';

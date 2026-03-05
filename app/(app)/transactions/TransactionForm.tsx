@@ -1,6 +1,8 @@
 "use client";
 
+import { useRef } from "react";
 import { useAuth } from "@/app/context/AuthContext";
+import { useModal } from "@/app/context/ModalContext";
 import { useRouter } from "next/navigation";
 import { submitTransaction } from "@/app/actions/formHelpers";
 
@@ -14,20 +16,68 @@ export default function TransactionForm({
     categories: any[]
 }) {
     const { user } = useAuth();
+    const { showAlert, showConfirm } = useModal();
     const router = useRouter();
+    const formRef = useRef<HTMLFormElement>(null);
 
     if (!user) return null;
 
-    return (
-        <form
-            className="bg-surface p-6 rounded-xl border border-border-base mb-6 grid grid-cols-2 gap-4 shadow-sm"
-            action={async (formData) => {
-                const res = await submitTransaction(formData, Number(user.id));
-                if (res?.error) {
-                    alert(res.error);
+    const handleSubmit = async (formData: FormData, force = false) => {
+        const res = await submitTransaction(formData, Number(user.id), force);
+
+        if (res?.duplicate && res.existingTransaction) {
+            const tx = res.existingTransaction;
+            const txDate = new Date(tx.date).toLocaleDateString('en-IN', {
+                day: '2-digit', month: 'short', year: 'numeric'
+            });
+
+            const details = [
+                `📅 Date: ${txDate}`,
+                `💰 Amount: ₹${tx.amount?.toLocaleString('en-IN')}`,
+                `📊 Type: ${tx.type || 'N/A'} (${tx.direction || ''})`,
+                tx.category ? `🏷️ Category: ${tx.category}` : null,
+                tx.person ? `👤 Party: ${tx.person}` : null,
+                tx.note ? `📝 Note: ${tx.note}` : null,
+                ``,
+                `👤 Created by: ${tx.createdBy}`,
+                tx.createdAt ? `🕐 Created at: ${new Date(tx.createdAt).toLocaleString('en-IN')}` : null
+            ].filter(Boolean).join('\n');
+
+            const confirmed = await showConfirm(
+                `⚠️ Duplicate Transaction Detected!\n\nAn identical transaction already exists:\n\n${details}\n\nDo you still want to create this transaction?`,
+                {
+                    title: "Duplicate Transaction",
+                    type: "error",
+                    confirmText: "Proceed Anyway",
+                    cancelText: "Cancel"
+                }
+            );
+
+            if (confirmed) {
+                // Re-submit with force=true to bypass duplicate check
+                const forceRes = await submitTransaction(formData, Number(user.id), true);
+                if (forceRes?.error) {
+                    showAlert(forceRes.error, { type: "error" });
                 } else {
                     location.reload();
                 }
+            }
+            return;
+        }
+
+        if (res?.error) {
+            showAlert(res.error, { type: "error" });
+        } else {
+            location.reload();
+        }
+    };
+
+    return (
+        <form
+            ref={formRef}
+            className="bg-surface p-6 rounded-xl border border-border-base mb-6 grid grid-cols-2 gap-4 shadow-sm"
+            action={async (formData) => {
+                await handleSubmit(formData);
             }}
         >
             <input

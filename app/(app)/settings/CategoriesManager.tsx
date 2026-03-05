@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { API_BASE_URL, type Category } from '@/app/lib/api';
 import ManagementModal from '@/components/ManagementModal';
+import { useModal } from '@/app/context/ModalContext';
 
 interface CategoriesManagerProps {
     isOpen: boolean;
@@ -11,6 +12,7 @@ interface CategoriesManagerProps {
 }
 
 export default function CategoriesManager({ isOpen, onClose, onUpdate }: CategoriesManagerProps) {
+    const { showAlert, showConfirm } = useModal();
     const [categories, setCategories] = useState<Category[]>([]);
     const [searchTerm, setSearchTerm] = useState('');
     const [editingId, setEditingId] = useState<number | null>(null);
@@ -64,7 +66,7 @@ export default function CategoriesManager({ isOpen, onClose, onUpdate }: Categor
             await loadCategories();
             if (onUpdate) onUpdate();
         } catch (err) {
-            alert('Failed to create category');
+            showAlert('Failed to create category', { type: 'error' });
         }
     }
 
@@ -82,12 +84,12 @@ export default function CategoriesManager({ isOpen, onClose, onUpdate }: Categor
             await loadCategories();
             if (onUpdate) onUpdate();
         } catch (err) {
-            alert('Failed to update category');
+            showAlert('Failed to update category', { type: 'error' });
         }
     }
 
     async function handleDelete(id: number, name: string) {
-        if (!confirm(`Are you sure you want to delete "${name}"?`)) return;
+        if (!await showConfirm(`Are you sure you want to delete "${name}"?`, { title: 'Delete Category', type: 'warning', confirmText: 'Delete' })) return;
         try {
             const res = await fetch(`${API_BASE_URL}/categories/${id}`, {
                 method: 'DELETE'
@@ -108,7 +110,7 @@ export default function CategoriesManager({ isOpen, onClose, onUpdate }: Categor
             await loadCategories();
             if (onUpdate) onUpdate();
         } catch (err: any) {
-            alert(err.message);
+            showAlert(err.message, { type: 'error' });
         }
     }
 
@@ -129,9 +131,9 @@ export default function CategoriesManager({ isOpen, onClose, onUpdate }: Categor
             setTargetId('');
             await loadCategories();
             if (onUpdate) onUpdate();
-            alert(`Moved transactions and deleted "${reassignData.name}" successfully.`);
+            showAlert(`Moved transactions and deleted "${reassignData.name}" successfully.`, { type: 'success' });
         } catch (err: any) {
-            alert('Merge failed: ' + err.message);
+            showAlert('Merge failed: ' + err.message, { type: 'error' });
         } finally {
             setIsMerging(false);
         }

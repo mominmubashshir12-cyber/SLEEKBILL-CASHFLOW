@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { API_BASE_URL, type Person } from '@/app/lib/api';
 import ManagementModal from '@/components/ManagementModal';
+import { useModal } from '@/app/context/ModalContext';
 
 interface PartiesManagerProps {
     isOpen: boolean;
@@ -11,6 +12,7 @@ interface PartiesManagerProps {
 }
 
 export default function PartiesManager({ isOpen, onClose, onUpdate }: PartiesManagerProps) {
+    const { showAlert, showConfirm } = useModal();
     const [persons, setPersons] = useState<Person[]>([]);
     const [searchTerm, setSearchTerm] = useState('');
     const [editingId, setEditingId] = useState<number | null>(null);
@@ -64,7 +66,7 @@ export default function PartiesManager({ isOpen, onClose, onUpdate }: PartiesMan
             await loadPersons();
             if (onUpdate) onUpdate();
         } catch (err) {
-            alert('Failed to create party');
+            showAlert('Failed to create party', { type: 'error' });
         }
     }
 
@@ -82,12 +84,12 @@ export default function PartiesManager({ isOpen, onClose, onUpdate }: PartiesMan
             await loadPersons();
             if (onUpdate) onUpdate();
         } catch (err) {
-            alert('Failed to update party');
+            showAlert('Failed to update party', { type: 'error' });
         }
     }
 
     async function handleDelete(id: number, name: string) {
-        if (!confirm(`Are you sure you want to delete "${name}"?`)) return;
+        if (!await showConfirm(`Are you sure you want to delete "${name}"?`, { title: 'Delete Party', type: 'warning', confirmText: 'Delete' })) return;
         try {
             const res = await fetch(`${API_BASE_URL}/persons/${id}`, {
                 method: 'DELETE'
@@ -108,7 +110,7 @@ export default function PartiesManager({ isOpen, onClose, onUpdate }: PartiesMan
             await loadPersons();
             if (onUpdate) onUpdate();
         } catch (err: any) {
-            alert(err.message);
+            showAlert(err.message, { type: 'error' });
         }
     }
 
@@ -129,9 +131,9 @@ export default function PartiesManager({ isOpen, onClose, onUpdate }: PartiesMan
             setTargetId('');
             await loadPersons();
             if (onUpdate) onUpdate();
-            alert(`Moved transactions and deleted "${reassignData.name}" successfully.`);
+            showAlert(`Moved transactions and deleted "${reassignData.name}" successfully.`, { type: 'success' });
         } catch (err: any) {
-            alert('Merge failed: ' + err.message);
+            showAlert('Merge failed: ' + err.message, { type: 'error' });
         } finally {
             setIsMerging(false);
         }

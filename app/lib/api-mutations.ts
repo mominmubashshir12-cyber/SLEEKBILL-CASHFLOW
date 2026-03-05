@@ -1,4 +1,4 @@
-const API_BASE_URL = 'http://localhost:3456/api';
+import { API_BASE_URL } from './api';
 
 export interface TransactionInput {
     date: string; // ISO date string
@@ -8,10 +8,21 @@ export interface TransactionInput {
     personId?: number | null;
     note?: string | null;
     userId?: number;
+    force?: boolean; // Added to bypass duplicate check
 }
 
 async function handleResponse(res: Response) {
     if (!res.ok) {
+        // Special handling for 409 Duplicate Transaction
+        if (res.status === 409) {
+            try {
+                const errData = await res.json();
+                if (errData.error === 'DUPLICATE_TRANSACTION') {
+                    return errData; // Return the full duplicate payload to let the UI handle it
+                }
+            } catch (e) { }
+        }
+
         let errMsg = 'API Error';
         try {
             const errData = await res.json();
