@@ -8,6 +8,7 @@ import {
 } from 'recharts';
 import MoneyFlowChart from '@/components/MoneyFlowChart';
 import { fetchTransactions, type Transaction } from '@/app/lib/api';
+import { useFirm } from '@/contexts/FirmContext';
 import {
     Shield, TrendingUp, Trophy, Zap, Target, Award,
     Brain, AlertTriangle, AlertOctagon, CheckCircle, Activity,
@@ -49,25 +50,33 @@ const HEALTH_BG: Record<string, string> = {
 };
 
 export default function InsightsPage() {
+    const { currentFirm, isFirmsLoading } = useFirm();
     const [data, setData] = useState<InsightsFull | null>(null);
     const [transactions, setTransactions] = useState<Transaction[]>([]);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
+        if (!currentFirm) {
+            if (!isFirmsLoading) setLoading(false);
+            return;
+        }
         setLoading(true);
+        setError(null);
         Promise.all([
-            fetch(`${API}/insights/full`)
-                .then(r => r.ok ? r.json() : r.json().then(e => { throw new Error(e.error || 'API Error') }))
+            fetch(`${API}/insights/full?firmId=${currentFirm.id}`)
+                .then(r => r.ok ? r.json() : r.json().then(e => { throw new Error(e.error || `Server Error (${r.status})`) }))
                 .catch(err => {
                     console.error('Insights fetch error:', err);
+                    setError(err.message || 'Unknown Fetch Error');
                     return null;
                 }),
-            fetchTransactions({ limit: 1000 }).catch(() => [])
+            fetchTransactions({ limit: 1000, firmId: currentFirm.id }).catch(() => [])
         ]).then(([insightsFull, txs]) => {
             setData(insightsFull);
             setTransactions(txs || []);
         }).finally(() => setLoading(false));
-    }, []);
+    }, [currentFirm, isFirmsLoading]);
 
     if (loading) return (
         <div className="h-full flex items-center justify-center">
@@ -115,7 +124,7 @@ export default function InsightsPage() {
             <div className="p-6 bg-rose-500/10 border border-rose-500/20 rounded-[32px] max-w-md">
                 <AlertOctagon className="w-12 h-12 text-rose-500 mx-auto mb-4" />
                 <h2 className="text-xl font-bold text-text-primary mb-2">Analysis Interrupted</h2>
-                <p className="text-text-secondary text-sm mb-6">We encountered an issue while generating your business insights. This could be due to missing data or a temporary server issue.</p>
+                <p className="text-text-secondary text-sm mb-6">{error || "We encountered an issue while generating your business insights. This could be due to missing data or a temporary server issue."}</p>
                 <button
                     onClick={() => window.location.reload()}
                     className="px-6 py-3 bg-brand-primary text-white font-bold rounded-2xl hover:scale-105 transition-all"
@@ -141,12 +150,12 @@ export default function InsightsPage() {
                 {ov && (
                     <div className="flex gap-4 text-right">
                         <div className="p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-2xl">
-                            <div className="text-[10px] font-black uppercase tracking-widest text-emerald-400 mb-1">Revenue (12M)</div>
-                            <div className="text-xl font-black text-emerald-300">₹{fmt(ov.totalRevenue)}</div>
+                            <div className="text-[10px] font-black uppercase tracking-widest text-emerald-600 dark:text-emerald-400 mb-1">Revenue (12M)</div>
+                            <div className="text-xl font-black text-emerald-900 dark:text-emerald-300">₹{fmt(ov.totalRevenue)}</div>
                         </div>
                         <div className="p-4 bg-rose-500/10 border border-rose-500/20 rounded-2xl">
-                            <div className="text-[10px] font-black uppercase tracking-widest text-rose-400 mb-1">Purchases (12M)</div>
-                            <div className="text-xl font-black text-rose-300">₹{fmt(ov.totalPurchases)}</div>
+                            <div className="text-[10px] font-black uppercase tracking-widest text-rose-600 dark:text-rose-400 mb-1">Purchases (12M)</div>
+                            <div className="text-xl font-black text-rose-900 dark:text-rose-300">₹{fmt(ov.totalPurchases)}</div>
                         </div>
                     </div>
                 )}
@@ -168,24 +177,24 @@ export default function InsightsPage() {
                         </div>
                         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                             <div className={`p-5 rounded-3xl border ${ov.overdueAmount > 0 ? 'border-rose-500/30 bg-rose-500/10' : 'border-white/5 bg-white/5'}`}>
-                                <div className="text-[10px] font-black uppercase tracking-widest text-rose-400 mb-2">Overdue Receivables</div>
-                                <div className="text-2xl font-black text-white">₹{fmt(ov.overdueAmount)}</div>
-                                <div className="text-xs text-text-tertiary mt-1">{ov.overdueInvoicesCount} invoice{ov.overdueInvoicesCount !== 1 ? 's' : ''}</div>
+                                <div className="text-[10px] font-black uppercase tracking-widest text-rose-600 dark:text-rose-400 mb-2">Overdue Receivables</div>
+                                <div className="text-2xl font-black text-rose-950 dark:text-white">₹{fmt(ov.overdueAmount)}</div>
+                                <div className="text-xs text-rose-800 dark:text-text-tertiary mt-1">{ov.overdueInvoicesCount} invoice{ov.overdueInvoicesCount !== 1 ? 's' : ''}</div>
                             </div>
-                            <div className={`p-5 rounded-3xl border ${ov.upcomingBillsAmount > 0 ? 'border-amber-500/30 bg-amber-500/10' : 'border-white/5 bg-white/5'}`}>
-                                <div className="text-[10px] font-black uppercase tracking-widest text-amber-400 mb-2">Upcoming Bills</div>
-                                <div className="text-2xl font-black text-white">₹{fmt(ov.upcomingBillsAmount)}</div>
-                                <div className="text-xs text-text-tertiary mt-1">{ov.billCount} bills total</div>
+                            <div className={`p-5 rounded-3xl border ${ov.upcomingBillsAmount > 0 ? 'border-amber-500/30 bg-amber-500/10' : 'border-black/5 dark:border-white/5 bg-black/5 dark:bg-white/5'}`}>
+                                <div className="text-[10px] font-black uppercase tracking-widest text-amber-600 dark:text-amber-400 mb-2">Upcoming Bills</div>
+                                <div className="text-2xl font-black text-amber-950 dark:text-white">₹{fmt(ov.upcomingBillsAmount)}</div>
+                                <div className="text-xs text-amber-800 dark:text-text-tertiary mt-1">{ov.billCount} bills total</div>
                             </div>
-                            <div className={`p-5 rounded-3xl border ${ov.lowStockCount > 0 ? 'border-orange-500/30 bg-orange-500/10' : 'border-white/5 bg-white/5'}`}>
-                                <div className="text-[10px] font-black uppercase tracking-widest text-orange-400 mb-2">Low / Out of Stock</div>
-                                <div className="text-2xl font-black text-white">{ov.lowStockCount + ov.outOfStockCount}</div>
-                                <div className="text-xs text-text-tertiary mt-1">{ov.outOfStockCount} out of stock</div>
+                            <div className={`p-5 rounded-3xl border ${ov.lowStockCount > 0 ? 'border-orange-500/30 bg-orange-500/10' : 'border-black/5 dark:border-white/5 bg-black/5 dark:bg-white/5'}`}>
+                                <div className="text-[10px] font-black uppercase tracking-widest text-orange-600 dark:text-orange-400 mb-2">Low / Out of Stock</div>
+                                <div className="text-2xl font-black text-orange-950 dark:text-white">{ov.lowStockCount + ov.outOfStockCount}</div>
+                                <div className="text-xs text-orange-800 dark:text-text-tertiary mt-1">{ov.outOfStockCount} out of stock</div>
                             </div>
-                            <div className={`p-5 rounded-3xl border ${ov.gstLiability - ov.gstInputCredit > 50000 ? 'border-purple-500/30 bg-purple-500/10' : 'border-white/5 bg-white/5'}`}>
-                                <div className="text-[10px] font-black uppercase tracking-widest text-purple-400 mb-2">Net GST Liability</div>
-                                <div className="text-2xl font-black text-white">₹{fmt(ov.gstLiability - ov.gstInputCredit)}</div>
-                                <div className="text-xs text-text-tertiary mt-1">Credit: ₹{fmt(ov.gstInputCredit)}</div>
+                            <div className={`p-5 rounded-3xl border ${ov.gstLiability - ov.gstInputCredit > 50000 ? 'border-purple-500/30 bg-purple-500/10' : 'border-black/5 dark:border-white/5 bg-black/5 dark:bg-white/5'}`}>
+                                <div className="text-[10px] font-black uppercase tracking-widest text-purple-600 dark:text-purple-400 mb-2">Net GST Liability</div>
+                                <div className="text-2xl font-black text-purple-950 dark:text-white">₹{fmt(ov.gstLiability - ov.gstInputCredit)}</div>
+                                <div className="text-xs text-purple-800 dark:text-text-tertiary mt-1">Credit: ₹{fmt(ov.gstInputCredit)}</div>
                             </div>
                         </div>
                     </div>
@@ -275,7 +284,7 @@ export default function InsightsPage() {
                                                 <Icon className="w-5 h-5" />
                                             </div>
                                             <div>
-                                                <h3 className="font-bold text-white mb-1">{item.title}</h3>
+                                                <h3 className="font-bold text-text-primary mb-1">{item.title}</h3>
                                                 <p className="text-sm text-text-secondary leading-relaxed">{item.message}</p>
                                             </div>
                                         </div>
@@ -311,7 +320,7 @@ export default function InsightsPage() {
                             </PieChart>
                         </ResponsiveContainer>
                         <div className="absolute inset-x-0 bottom-0 flex flex-col items-center">
-                            <span className="text-6xl font-black text-white tracking-tighter">{healthScore}</span>
+                            <span className="text-6xl font-black text-text-primary tracking-tighter">{healthScore}</span>
                             <span className={`text-xs font-black uppercase tracking-[0.2em] mt-2 ${HEALTH_COLORS[healthLabel]}`}>{healthLabel}</span>
                         </div>
                     </div>
@@ -381,35 +390,35 @@ export default function InsightsPage() {
                             <div className="absolute -top-16 -right-16 w-48 h-48 bg-violet-500/10 rounded-full blur-3xl" />
                             <div className="relative z-10">
                                 <div className="flex items-center gap-3 mb-4">
-                                    <div className="p-2.5 bg-violet-500/20 rounded-xl"><TrendingUp className="w-5 h-5 text-violet-400" /></div>
-                                    <span className="text-[10px] font-black text-violet-300/70 uppercase tracking-[0.2em]">Avg Monthly Revenue</span>
+                                    <div className="p-2.5 bg-violet-500/20 rounded-xl"><TrendingUp className="w-5 h-5 text-violet-600 dark:text-violet-400" /></div>
+                                    <span className="text-[10px] font-black text-violet-700 dark:text-violet-300/70 uppercase tracking-[0.2em]">Avg Monthly Revenue</span>
                                 </div>
-                                <div className="text-3xl font-black text-violet-200 tracking-tighter">₹{fmt(strategic.avgMonthlyRevenue)}</div>
-                                <p className="mt-2 text-xs text-violet-300/50">From invoices (12M avg)</p>
+                                <div className="text-3xl font-black text-violet-950 dark:text-violet-200 tracking-tighter">₹{fmt(strategic.avgMonthlyRevenue)}</div>
+                                <p className="mt-2 text-xs text-violet-800 dark:text-violet-300/50">From invoices (12M avg)</p>
                             </div>
                         </div>
                         <div className="relative overflow-hidden rounded-[32px] p-6 bg-gradient-to-br from-rose-600/20 via-red-600/10 to-orange-600/20 border border-rose-500/20 group hover:border-rose-500/40 transition-all duration-500">
                             <div className="absolute -top-16 -right-16 w-48 h-48 bg-rose-500/10 rounded-full blur-3xl" />
                             <div className="relative z-10">
                                 <div className="flex items-center gap-3 mb-4">
-                                    <div className="p-2.5 bg-rose-500/20 rounded-xl"><ShoppingCart className="w-5 h-5 text-rose-400" /></div>
-                                    <span className="text-[10px] font-black text-rose-300/70 uppercase tracking-[0.2em]">Avg Monthly Purchases</span>
+                                    <div className="p-2.5 bg-rose-500/20 rounded-xl"><ShoppingCart className="w-5 h-5 text-rose-600 dark:text-rose-400" /></div>
+                                    <span className="text-[10px] font-black text-rose-700 dark:text-rose-300/70 uppercase tracking-[0.2em]">Avg Monthly Purchases</span>
                                 </div>
-                                <div className="text-3xl font-black text-rose-200 tracking-tighter">₹{fmt(strategic.avgMonthlyPurchases)}</div>
-                                <p className="mt-2 text-xs text-rose-300/50">From purchase bills (12M)</p>
+                                <div className="text-3xl font-black text-rose-950 dark:text-rose-200 tracking-tighter">₹{fmt(strategic.avgMonthlyPurchases)}</div>
+                                <p className="mt-2 text-xs text-rose-800 dark:text-rose-300/50">From purchase bills (12M)</p>
                             </div>
                         </div>
                         <div className="relative overflow-hidden rounded-[32px] p-6 bg-gradient-to-br from-emerald-600/20 via-green-600/10 to-teal-600/20 border border-emerald-500/20 group hover:border-emerald-500/40 transition-all duration-500">
                             <div className="absolute -top-16 -right-16 w-48 h-48 bg-emerald-500/10 rounded-full blur-3xl" />
                             <div className="relative z-10">
                                 <div className="flex items-center gap-3 mb-4">
-                                    <div className="p-2.5 bg-emerald-500/20 rounded-xl"><Target className="w-5 h-5 text-emerald-400" /></div>
-                                    <span className="text-[10px] font-black text-emerald-300/70 uppercase tracking-[0.2em]">Gross Profit</span>
+                                    <div className="p-2.5 bg-emerald-500/20 rounded-xl"><Target className="w-5 h-5 text-emerald-600 dark:text-emerald-400" /></div>
+                                    <span className="text-[10px] font-black text-emerald-700 dark:text-emerald-300/70 uppercase tracking-[0.2em]">Gross Profit</span>
                                 </div>
-                                <div className={`text-3xl font-black tracking-tighter ${ov.grossProfit >= 0 ? 'text-emerald-200' : 'text-rose-300'}`}>
+                                <div className={`text-3xl font-black tracking-tighter ${ov.grossProfit >= 0 ? 'text-emerald-950 dark:text-emerald-200' : 'text-rose-950 dark:text-rose-300'}`}>
                                     {ov.grossProfit >= 0 ? '+' : ''}₹{fmt(ov.grossProfit)}
                                 </div>
-                                <p className="mt-2 text-xs text-emerald-300/50">Collection rate: {(ov.collectionRate * 100).toFixed(1)}%</p>
+                                <p className="mt-2 text-xs text-emerald-800 dark:text-emerald-300/50">Collection rate: {(ov.collectionRate * 100).toFixed(1)}%</p>
                             </div>
                         </div>
                         {strategic.strategicPeak && (
@@ -417,11 +426,11 @@ export default function InsightsPage() {
                                 <div className="absolute -top-16 -right-16 w-48 h-48 bg-amber-500/10 rounded-full blur-3xl" />
                                 <div className="relative z-10">
                                     <div className="flex items-center gap-3 mb-4">
-                                        <div className="p-2.5 bg-amber-500/20 rounded-xl"><Award className="w-5 h-5 text-amber-400" /></div>
-                                        <span className="text-[10px] font-black text-amber-300/70 uppercase tracking-[0.2em]">Strategic Peak</span>
+                                        <div className="p-2.5 bg-amber-500/20 rounded-xl"><Award className="w-5 h-5 text-amber-600 dark:text-amber-400" /></div>
+                                        <span className="text-[10px] font-black text-amber-700 dark:text-amber-300/70 uppercase tracking-[0.2em]">Strategic Peak</span>
                                     </div>
-                                    <div className="text-2xl font-black text-amber-200 tracking-tight">{strategic.strategicPeak.month}</div>
-                                    <div className="mt-2 text-sm text-amber-300/70">Net profit: ₹{fmt(strategic.strategicPeak.profit)}</div>
+                                    <div className="text-2xl font-black text-amber-950 dark:text-amber-200 tracking-tight">{strategic.strategicPeak.month}</div>
+                                    <div className="mt-2 text-sm text-amber-800 dark:text-amber-300/70">Net profit: ₹{fmt(strategic.strategicPeak.profit)}</div>
                                 </div>
                             </div>
                         )}

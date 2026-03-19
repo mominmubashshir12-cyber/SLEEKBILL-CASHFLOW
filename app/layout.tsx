@@ -20,8 +20,11 @@ export const metadata: Metadata = {
 import { AuthProvider } from "@/app/context/AuthContext";
 import { ThemeProvider } from "@/app/context/ThemeContext";
 import { ModalProvider } from "@/app/context/ModalContext";
+import { FirmProvider } from "@/contexts/FirmContext";
 import { CommandPalette } from "@/components/CommandPalette";
 import QuitConfirmationModal from "@/components/QuitConfirmationModal";
+import AddFirmModal from "@/components/AddFirmModal";
+import { Toaster } from "sonner";
 
 export default function RootLayout({
   children,
@@ -33,11 +36,15 @@ export default function RootLayout({
       <body className={`${geistSans.variable} ${geistMono.variable} antialiased min-h-screen bg-app-bg text-primary transition-colors duration-300`} suppressHydrationWarning>
         <ThemeProvider>
           <AuthProvider>
-            <ModalProvider>
-              <CommandPalette />
-              <QuitConfirmationModal />
-              {children}
-            </ModalProvider>
+            <FirmProvider>
+              <ModalProvider>
+                <CommandPalette />
+                <QuitConfirmationModal />
+                <AddFirmModal />
+                <Toaster position="bottom-right" theme="dark" richColors />
+                {children}
+              </ModalProvider>
+            </FirmProvider>
           </AuthProvider>
         </ThemeProvider>
       </body>

@@ -1,4 +1,5 @@
 "use client";
+import { toast } from "sonner";
 
 import { reopenDay } from "@/app/actions/dayLedger";
 import { useModal } from "@/app/context/ModalContext";
@@ -14,7 +15,7 @@ export default function ReopenDayButton() {
                     await reopenDay();
                     location.reload();
                 } catch (e: any) {
-                    showAlert(e.message || "Failed to reopen day", { type: "error" });
+                    toast.error( e.message || "Failed to reopen day");
                 }
             }}
             className="mt-4 bg-yellow-600 hover:bg-yellow-500 px-6 py-2 rounded text-white font-semibold transition-colors"

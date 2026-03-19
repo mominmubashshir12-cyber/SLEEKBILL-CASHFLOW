@@ -1,4 +1,5 @@
 "use client";
+import { toast } from "sonner";
 
 import { useEffect, useState, useMemo } from 'react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
@@ -10,6 +11,7 @@ import { useAuth } from '@/app/context/AuthContext';
 import { useModal } from '@/app/context/ModalContext';
 import SearchableSelect from '@/components/SearchableSelect';
 import { API_BASE_URL } from '@/app/lib/api';
+import { useFirm } from '@/contexts/FirmContext';
 
 // --- Types ---
 type FlowDirection = 'IN' | 'OUT';
@@ -27,6 +29,8 @@ interface UnifiedFlowRecord {
     reference?: string | null;
     mode?: string | null;
     rawRecord: any; // Keep original for debugging/linking
+    firmName?: string;
+    firmCode?: string;
 }
 
 interface ChartDataPoint {
@@ -40,8 +44,7 @@ interface ChartDataPoint {
 export default function MoneyFlowPage() {
     const { user } = useAuth();
     const { showAlert } = useModal();
-
-    // Data states
+    const { currentFirm, isFirmsLoading } = useFirm();
     const [transactions, setTransactions] = useState<any[]>([]);
     const [payments, setPayments] = useState<any[]>([]);
     const [categories, setCategories] = useState<any[]>([]);
@@ -57,6 +60,7 @@ export default function MoneyFlowPage() {
     const [filterDirection, setFilterDirection] = useState<'ALL' | 'IN' | 'OUT'>('ALL');
     const [filterSource, setFilterSource] = useState<'ALL' | 'INVOICE' | 'BILL' | 'MANUAL' | 'EXPENSE'>('ALL');
     const [sortOrder, setSortOrder] = useState<'NEWEST' | 'OLDEST'>('NEWEST');
+    const [isGlobalView, setIsGlobalView] = useState(false);
 
     // Modal state
     const [isModalOpen, setIsModalOpen] = useState(false);
@@ -78,20 +82,29 @@ export default function MoneyFlowPage() {
     });
     const [isSubmitting, setIsSubmitting] = useState(false);
 
-    useEffect(() => { loadData(); }, [displayLimit]);
+    useEffect(() => {
+        if (currentFirm) {
+            loadData();
+        } else if (!isFirmsLoading) {
+            setLoading(false);
+        }
+    }, [displayLimit, currentFirm, isGlobalView, isFirmsLoading]);
 
     async function loadData() {
         try {
             setLoading(true);
             const headers = { 'Content-Type': 'application/json' };
+            const fid = isGlobalView ? '&firmId=ALL' : (currentFirm?.id ? `&firmId=${currentFirm.id}` : '');
+            const firmQuery = isGlobalView ? '?firmId=ALL' : (currentFirm?.id ? `?firmId=${currentFirm.id}` : '');
+
             const [txRes, pyRes, catRes, pRes, cRes, invRes, billRes] = await Promise.all([
-                fetch(`${API_BASE_URL}/transactions?limit=${displayLimit}`, { headers }),
-                fetch(`${API_BASE_URL}/payments?limit=${displayLimit}`, { headers }),
+                fetch(`${API_BASE_URL}/transactions?limit=${displayLimit}${fid}`, { headers }),
+                fetch(`${API_BASE_URL}/payments?limit=${displayLimit}${fid}`, { headers }),
                 fetch(`${API_BASE_URL}/categories`, { headers }),
                 fetch(`${API_BASE_URL}/persons`, { headers }),
-                fetch(`${API_BASE_URL}/clients`, { headers }),
-                fetch(`${API_BASE_URL}/invoices?status=UNPAID,PARTIALLY_PAID`, { headers }),
-                fetch(`${API_BASE_URL}/purchase-bills?status=UNPAID,PARTIALLY_PAID`, { headers })
+                fetch(`${API_BASE_URL}/clients${firmQuery}`, { headers }),
+                fetch(`${API_BASE_URL}/invoices?status=UNPAID,PARTIALLY_PAID${fid}`, { headers }),
+                fetch(`${API_BASE_URL}/purchase-bills?status=UNPAID,PARTIALLY_PAID${fid}`, { headers })
             ]);
 
             setTransactions(txRes.ok ? await txRes.json() : []);
@@ -103,7 +116,7 @@ export default function MoneyFlowPage() {
             setBills(billRes.ok ? await billRes.json() : []);
         } catch (e) {
             console.error("Failed to load data", e);
-            showAlert("Failed to load financial data.", { type: "error" });
+            toast.error("Failed to load financial data.");
         } finally {
             setLoading(false);
         }
@@ -134,7 +147,9 @@ export default function MoneyFlowPage() {
                 categoryName: tx.category?.name,
                 reference: null,
                 mode: 'CASH', // default for old tx
-                rawRecord: tx
+                rawRecord: tx,
+                firmName: tx.firm?.name,
+                firmCode: tx.firm?.code
             });
         });
 
@@ -160,7 +175,9 @@ export default function MoneyFlowPage() {
                 categoryName: null,
                 reference: ref,
                 mode: py.mode,
-                rawRecord: py
+                rawRecord: py,
+                firmName: py.firm?.name,
+                firmCode: py.firm?.code
             });
         });
 
@@ -196,7 +213,7 @@ export default function MoneyFlowPage() {
     }, [transactions, payments, filterDirection, filterSource, searchTerm, sortOrder]);
 
     // --- Metrics & Grouping ---
-    const { chartData, groupedByDate, metrics } = useMemo(() => {
+    const { chartData, groupedByDate, metrics, firmMetrics } = useMemo(() => {
         const todayStr = new Date().toDateString();
         const startOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 
@@ -206,6 +223,7 @@ export default function MoneyFlowPage() {
 
         const dayMap: Record<string, ChartDataPoint> = {};
         const grouping: Record<string, UnifiedFlowRecord[]> = {};
+        const fMetrics: Record<string, any> = {};
 
         unifiedFlow.forEach(record => {
             const d = record.date;
@@ -220,6 +238,22 @@ export default function MoneyFlowPage() {
             if (d >= startOfMonth) {
                 if (record.direction === 'IN') mtdIn += record.amount;
                 else mtdOut += record.amount;
+            }
+
+            // Firm Metrics calculation
+            if (record.firmName) {
+                if (!fMetrics[record.firmName]) {
+                    fMetrics[record.firmName] = { name: record.firmName, code: record.firmCode || 'F', mtdIn: 0, mtdOut: 0, todayNet: 0, unpaidInvoices: 0, unpaidBills: 0 };
+                }
+                const fm = fMetrics[record.firmName];
+                if (d.toDateString() === todayStr) {
+                    if (record.direction === 'IN') fm.todayNet += record.amount;
+                    else fm.todayNet -= record.amount;
+                }
+                if (d >= startOfMonth) {
+                    if (record.direction === 'IN') fm.mtdIn += record.amount;
+                    else fm.mtdOut += record.amount;
+                }
             }
 
             // Grouping
@@ -237,8 +271,23 @@ export default function MoneyFlowPage() {
         });
 
         // Calculate unpaid invoices and bills
-        const unpaidInvoices = invoices.reduce((s, inv) => s + (inv.balanceDue || 0), 0);
-        const unpaidBills = bills.reduce((s, bill) => s + (bill.balanceDue || 0), 0);
+        const unpaidInvoices = invoices.reduce((s, inv) => {
+            const bal = inv.balanceDue || 0;
+            if (inv.firm?.name && fMetrics[inv.firm.name]) fMetrics[inv.firm.name].unpaidInvoices += bal;
+            else if (inv.firm?.name) {
+                fMetrics[inv.firm.name] = { name: inv.firm.name, code: inv.firm.code || 'F', mtdIn: 0, mtdOut: 0, todayNet: 0, unpaidInvoices: bal, unpaidBills: 0 };
+            }
+            return s + bal;
+        }, 0);
+
+        const unpaidBills = bills.reduce((s, bill) => {
+            const bal = bill.balanceDue || 0;
+            if (bill.firm?.name && fMetrics[bill.firm.name]) fMetrics[bill.firm.name].unpaidBills += bal;
+            else if (bill.firm?.name) {
+                fMetrics[bill.firm.name] = { name: bill.firm.name, code: bill.firm.code || 'F', mtdIn: 0, mtdOut: 0, todayNet: 0, unpaidInvoices: 0, unpaidBills: bal };
+            }
+            return s + bal;
+        }, 0);
 
         // Sort chart data
         const sortedChartData = Object.values(dayMap).sort((a, b) => a.dateObj.getTime() - b.dateObj.getTime());
@@ -250,7 +299,8 @@ export default function MoneyFlowPage() {
             groupedByDate: grouping,
             metrics: {
                 todayNet, mtdIn, mtdOut, mtdNet: mtdIn - mtdOut, unpaidInvoices, unpaidBills
-            }
+            },
+            firmMetrics: Object.values(fMetrics)
         };
     }, [unifiedFlow, invoices, bills]);
 
@@ -291,7 +341,8 @@ export default function MoneyFlowPage() {
                 note: formData.note,
                 linkToInvoiceId: formData.linkToInvoice ? formData.linkToInvoiceId : undefined,
                 linkToPurchaseBillId: formData.linkToPurchaseBill ? formData.linkToPurchaseBillId : undefined,
-                userId: user?.id
+                userId: user?.id,
+                firmId: currentFirm?.id,
             };
 
             const res = await fetch(`${API_BASE_URL}/flow/record`, {
@@ -304,12 +355,52 @@ export default function MoneyFlowPage() {
             if (!res.ok) throw new Error(data.error || 'Request failed');
 
             setIsModalOpen(false);
-            showAlert("Flow recorded successfully!", { type: "success" });
+            toast.success("Flow recorded successfully!");
             loadData();
         } catch (error: any) {
-            showAlert(error.message, { type: "error" });
+            toast.error(error.message);
         } finally {
             setIsSubmitting(false);
+        }
+    };
+
+    const handleCreateParty = async (name: string) => {
+        try {
+            const res = await fetch(`${API_BASE_URL}/persons`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name })
+            });
+            if (res.ok) {
+                const newParty = await res.json();
+                setPersons([...persons, newParty]);
+                setFormData({ ...formData, personId: newParty.id });
+                toast.success("Party added successfully");
+            } else {
+                throw new Error("Failed to create party");
+            }
+        } catch (e: any) {
+            toast.error(e.message);
+        }
+    };
+
+    const handleCreateCategory = async (name: string) => {
+        try {
+            const res = await fetch(`${API_BASE_URL}/categories`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name })
+            });
+            if (res.ok) {
+                const newCategory = await res.json();
+                setCategories([...categories, newCategory]);
+                setFormData({ ...formData, categoryId: newCategory.id });
+                toast.success("Category added successfully");
+            } else {
+                throw new Error("Failed to create category");
+            }
+        } catch (e: any) {
+            toast.error(e.message);
         }
     };
 
@@ -343,7 +434,16 @@ export default function MoneyFlowPage() {
             <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
                 <div>
                     <h1 className="text-3xl font-bold tracking-tight text-text-primary drop-shadow-sm">MONEY FLOW</h1>
-                    <p className="text-xs tracking-wider text-text-tertiary font-medium uppercase mt-1">Unified Financial Stream • All Channels</p>
+                    <div className="flex items-center gap-3 mt-1">
+                        <p className="text-xs tracking-wider text-text-tertiary font-medium uppercase">Unified Financial Stream</p>
+                        <div className="w-px h-3 bg-border-base" />
+                        <button
+                            onClick={() => setIsGlobalView(!isGlobalView)}
+                            className={`text-[10px] font-bold px-2 py-0.5 border rounded uppercase tracking-widest transition-colors ${isGlobalView ? 'bg-brand-primary/20 text-brand-primary border-brand-primary/50' : 'bg-surface hover:bg-surface-hover text-text-secondary border-border-base'}`}
+                        >
+                            {isGlobalView ? 'Global View Active' : 'Enable Global View'}
+                        </button>
+                    </div>
                 </div>
                 <button
                     onClick={handleRecordClick}
@@ -385,6 +485,50 @@ export default function MoneyFlowPage() {
                     <div className="text-xl font-black text-orange-400">₹{metrics.unpaidBills.toLocaleString('en-IN')}</div>
                 </div>
             </div>
+
+            {/* Firm Breakdown Strip (Only in Global View) */}
+            {isGlobalView && firmMetrics.length > 0 && (
+                <div className="space-y-3">
+                    <div className="text-[10px] font-bold text-brand-primary uppercase tracking-widest px-1">Global Breakdown by Firm</div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {firmMetrics.map((fm: any) => (
+                            <div key={fm.name} className="p-4 rounded-2xl bg-surface border border-border-base shadow-sm">
+                                <div className="flex items-center justify-between mb-4">
+                                    <div className="flex items-center gap-2">
+                                        <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-500 flex items-center justify-center font-black text-xs border border-emerald-500/20">
+                                            {fm.code}
+                                        </div>
+                                        <div className="font-bold text-text-primary tracking-tight">{fm.name}</div>
+                                    </div>
+                                    <div className="text-right">
+                                        <div className="text-[10px] text-text-tertiary uppercase font-bold tracking-widest">Today's Net</div>
+                                        <div className={`font-black tracking-tight ${fm.todayNet >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                            {fm.todayNet >= 0 ? '+' : ''}₹{Math.abs(fm.todayNet).toLocaleString('en-IN')}
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-4 pt-4 border-t border-dashed border-border-base">
+                                    <div>
+                                        <div className="text-[10px] text-text-tertiary uppercase font-bold tracking-widest mb-1">MTD Cashflow</div>
+                                        <div className="flex items-center gap-3">
+                                            <div className="text-sm font-bold text-emerald-400">+₹{fm.mtdIn.toLocaleString('en-IN')}</div>
+                                            <div className="text-sm font-bold text-rose-400">-₹{fm.mtdOut.toLocaleString('en-IN')}</div>
+                                        </div>
+                                    </div>
+                                    <div className="text-right">
+                                        <div className="text-[10px] text-text-tertiary uppercase font-bold tracking-widest mb-1">Unpaid Dues</div>
+                                        <div className="flex items-center justify-end gap-3">
+                                            <div className="text-sm font-bold text-blue-400" title="Unpaid Invoices">₹{fm.unpaidInvoices.toLocaleString('en-IN')}</div>
+                                            <div className="text-sm font-bold text-orange-400" title="Unpaid Bills">₹{fm.unpaidBills.toLocaleString('en-IN')}</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            )}
 
             {/* Flow Visualizer */}
             <div className="bg-surface border border-border-base rounded-2xl p-6 h-[260px]">
@@ -496,6 +640,11 @@ export default function MoneyFlowPage() {
                                                 <div className="flex items-center gap-2 mb-1">
                                                     <span className="font-bold text-text-primary truncate text-base">{record.partyName || 'Unknown Party'}</span>
                                                     {getSourceBadge(record.source)}
+                                                    {isGlobalView && record.firmName && (
+                                                        <span className="text-[9px] bg-purple-500/10 text-purple-400 border border-purple-500/20 px-1.5 py-0.5 rounded cursor-help uppercase font-black tracking-widest" title={`Belongs to ${record.firmName}`}>
+                                                            {record.firmCode || 'FIRM'}
+                                                        </span>
+                                                    )}
                                                 </div>
                                                 {record.note ? (
                                                     <div className="text-xs text-text-tertiary font-medium truncate">{record.note}</div>
@@ -629,8 +778,10 @@ export default function MoneyFlowPage() {
                                                 <SearchableSelect
                                                     options={partyOptions}
                                                     value={formData.personId}
-                                                    onChange={(val) => setFormData({ ...formData, personId: val })}
+                                                    onChange={(val) => setFormData({ ...formData, personId: val ? Number(val) : null })}
                                                     placeholder="Select Party..."
+                                                    allowCreate={true}
+                                                    onCreateNew={handleCreateParty}
                                                 />
                                             </div>
                                             <div className="space-y-1.5">
@@ -638,8 +789,10 @@ export default function MoneyFlowPage() {
                                                 <SearchableSelect
                                                     options={categories}
                                                     value={formData.categoryId}
-                                                    onChange={(val) => setFormData({ ...formData, categoryId: val })}
+                                                    onChange={(val) => setFormData({ ...formData, categoryId: val ? Number(val) : null })}
                                                     placeholder="Select Category..."
+                                                    allowCreate={true}
+                                                    onCreateNew={handleCreateCategory}
                                                 />
                                             </div>
                                         </div>
@@ -717,15 +870,18 @@ export default function MoneyFlowPage() {
                                     <div className="grid grid-cols-2 gap-4">
                                         <div className="space-y-1.5">
                                             <label className="text-[10px] font-black uppercase text-text-tertiary tracking-widest pl-1">Payment Mode</label>
-                                            <select
-                                                className="w-full bg-surface-highlight border focus:border-brand-primary border-border-base rounded-xl px-4 py-3 text-sm font-bold text-text-primary outline-none transition-colors appearance-none"
-                                                value={formData.mode} onChange={e => setFormData({ ...formData, mode: e.target.value })}
-                                            >
-                                                <option value="CASH">💵 Cash</option>
-                                                <option value="BANK">💳 Bank Transfer</option>
-                                                <option value="UPI">📱 UPI</option>
-                                                <option value="CHEQUE">📝 Cheque</option>
-                                            </select>
+                                            <SearchableSelect
+                                                options={[
+                                                    { id: 'CASH', name: '💵 Cash' },
+                                                    { id: 'BANK', name: '💳 Bank Transfer' },
+                                                    { id: 'UPI', name: '📱 UPI' },
+                                                    { id: 'CHEQUE', name: '📝 Cheque' }
+                                                ]}
+                                                value={formData.mode}
+                                                onChange={(val) => setFormData({ ...formData, mode: val as string })}
+                                                placeholder="Select Mode..."
+                                                searchable={false}
+                                            />
                                         </div>
                                         <div className="space-y-1.5">
                                             <label className="text-[10px] font-black uppercase text-text-tertiary tracking-widest pl-1">Notes / Reference</label>

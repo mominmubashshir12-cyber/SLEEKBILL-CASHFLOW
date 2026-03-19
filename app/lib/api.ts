@@ -51,6 +51,7 @@ export interface FetchTransactionsParams {
     categoryId?: number;
     personId?: number;
     limit?: number;
+    firmId?: number;
 }
 
 export async function fetchTransactions(params: FetchTransactionsParams = {}): Promise<Transaction[]> {
@@ -60,6 +61,7 @@ export async function fetchTransactions(params: FetchTransactionsParams = {}): P
     if (params.categoryId) url.searchParams.append('categoryId', params.categoryId.toString());
     if (params.personId) url.searchParams.append('personId', params.personId.toString());
     if (params.limit) url.searchParams.append('limit', params.limit.toString());
+    if (params.firmId) url.searchParams.append('firmId', params.firmId.toString());
 
     const res = await fetch(url.toString());
     if (!res.ok) throw new Error("Failed to fetch transactions");
@@ -104,8 +106,10 @@ export interface InsightsData {
     totalProfit: number;
 }
 
-export async function fetchInsights(): Promise<InsightsData> {
-    const res = await fetch(`${API_BASE_URL}/analytics/insights`);
+export async function fetchInsights(firmId?: number): Promise<InsightsData> {
+    const url = new URL(`${API_BASE_URL}/analytics/insights`);
+    if (firmId) url.searchParams.append('firmId', firmId.toString());
+    const res = await fetch(url.toString());
     if (!res.ok) throw new Error("Failed to fetch insights");
     return res.json();
 }
@@ -131,8 +135,10 @@ export interface ForecastData {
     hasDanger: boolean;
 }
 
-export async function fetchForecast(): Promise<ForecastData> {
-    const res = await fetch(`${API_BASE_URL}/analytics/forecast`);
+export async function fetchForecast(firmId?: number): Promise<ForecastData> {
+    const url = new URL(`${API_BASE_URL}/analytics/forecast`);
+    if (firmId) url.searchParams.append('firmId', firmId.toString());
+    const res = await fetch(url.toString());
     if (!res.ok) throw new Error("Failed to fetch forecast");
     return res.json();
 }
@@ -161,8 +167,10 @@ export interface CFOData {
     geminiEnabled: boolean;
 }
 
-export async function fetchCFOAdvice(): Promise<CFOData> {
-    const res = await fetch(`${API_BASE_URL}/analytics/cfo`);
+export async function fetchCFOAdvice(firmId?: number): Promise<CFOData> {
+    const url = new URL(`${API_BASE_URL}/analytics/cfo`);
+    if (firmId) url.searchParams.append('firmId', firmId.toString());
+    const res = await fetch(url.toString());
     if (!res.ok) throw new Error("Failed to fetch CFO advice");
     return res.json();
 }
@@ -196,8 +204,10 @@ export interface OptimizationData {
     };
 }
 
-export async function fetchOptimization(): Promise<OptimizationData> {
-    const res = await fetch(`${API_BASE_URL}/analytics/optimization`);
+export async function fetchOptimization(firmId?: number): Promise<OptimizationData> {
+    const url = new URL(`${API_BASE_URL}/analytics/optimization`);
+    if (firmId) url.searchParams.append('firmId', firmId.toString());
+    const res = await fetch(url.toString());
     if (!res.ok) throw new Error("Failed to fetch optimization data");
     return res.json();
 }
@@ -372,11 +382,12 @@ export interface ImportResult {
 }
 
 // --- Product API ---
-export async function fetchProducts(params: { search?: string; isActive?: boolean; lowStock?: boolean } = {}): Promise<Product[]> {
+export async function fetchProducts(params: { search?: string; isActive?: boolean; lowStock?: boolean; firmId?: number } = {}): Promise<Product[]> {
     const url = new URL(`${API_BASE_URL}/products`);
     if (params.search) url.searchParams.append('search', params.search);
     if (params.isActive !== undefined) url.searchParams.append('isActive', String(params.isActive));
     if (params.lowStock) url.searchParams.append('lowStock', 'true');
+    if (params.firmId) url.searchParams.append('firmId', params.firmId.toString());
     const res = await fetch(url.toString());
     if (!res.ok) throw new Error('Failed to fetch products');
     return res.json();
@@ -427,15 +438,19 @@ export async function adjustStock(productId: number, data: { quantity: number; t
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data),
     });
-    if (!res.ok) throw new Error('Failed to adjust stock');
+    if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || 'Failed to adjust stock');
+    }
     return res.json();
 }
 
 // --- Client API ---
-export async function fetchClients(params: { search?: string; type?: string } = {}): Promise<Client[]> {
+export async function fetchClients(params: { search?: string; type?: string; firmId?: number } = {}): Promise<Client[]> {
     const url = new URL(`${API_BASE_URL}/clients`);
     if (params.search) url.searchParams.append('search', params.search);
     if (params.type) url.searchParams.append('type', params.type);
+    if (params.firmId) url.searchParams.append('firmId', params.firmId.toString());
     const res = await fetch(url.toString());
     if (!res.ok) throw new Error('Failed to fetch clients');
     return res.json();
@@ -546,9 +561,10 @@ export async function recordPurchaseBillPayment(billId: number, data: { amount: 
 }
 
 // --- SleekBill Import API ---
-export async function importSleekBill(file: File): Promise<ImportResult> {
+export async function importSleekBill(file: File, firmId?: number): Promise<ImportResult> {
     const formData = new FormData();
     formData.append('file', file);
+    if (firmId) formData.append('firmId', firmId.toString());
     // Do NOT set Content-Type header — browser sets it automatically with the multipart boundary
     const res = await fetch(`${API_BASE_URL}/import/sleekbill`, {
         method: 'POST',
@@ -565,8 +581,10 @@ export async function importSleekBill(file: File): Promise<ImportResult> {
     return res.json();
 }
 
-export async function fetchImportLogs(): Promise<any[]> {
-    const res = await fetch(`${API_BASE_URL}/import/logs`);
+export async function fetchImportLogs(firmId?: number): Promise<any[]> {
+    const url = new URL(`${API_BASE_URL}/import/logs`);
+    if (firmId) url.searchParams.append('firmId', firmId.toString());
+    const res = await fetch(url.toString());
     if (!res.ok) throw new Error('Failed to fetch import logs');
     return res.json();
 }
@@ -578,24 +596,40 @@ export async function fetchImportLogs(): Promise<any[]> {
 export interface PnLReportData {
     accrual: { income: number; expense: number; profit: number };
     cash: { income: number; expense: number; profit: number };
+    byFirm?: {
+        firm: { id: number; name: string; code: string };
+        accrual: { income: number; expense: number; profit: number };
+        cash: { income: number; expense: number; profit: number };
+    }[];
 }
 
-export async function fetchPnLReport(params?: { startDate?: string; endDate?: string }): Promise<PnLReportData> {
+export async function fetchPnLReport(params?: { startDate?: string; endDate?: string; firmId?: number | 'ALL' }): Promise<PnLReportData> {
     const q = new URLSearchParams();
     if (params?.startDate) q.append('startDate', params.startDate);
     if (params?.endDate) q.append('endDate', params.endDate);
+    if (params?.firmId) q.append('firmId', params.firmId.toString());
     const res = await fetch(`${API_BASE_URL}/reports/pnl?${q.toString()}`);
     if (!res.ok) throw new Error('Failed to fetch PnL');
     return res.json();
 }
 
-export interface ArApReportData {
-    ar: { clientId: number; name: string; outstanding: number; overdue: number }[];
-    ap: { clientId: number; name: string; outstanding: number; overdue: number }[];
+interface ArApClient {
+    clientId: number;
+    name: string;
+    outstanding: number;
+    overdue: number;
+    firm?: { id: number; name: string; code: string } | null;
 }
 
-export async function fetchArApReport(): Promise<ArApReportData> {
-    const res = await fetch(`${API_BASE_URL}/reports/ar-ap`);
+export interface ArApReportData {
+    ar: ArApClient[];
+    ap: ArApClient[];
+}
+
+export async function fetchArApReport(firmId?: number | 'ALL'): Promise<ArApReportData> {
+    const url = new URL(`${API_BASE_URL}/reports/ar-ap`);
+    if (firmId) url.searchParams.append('firmId', firmId.toString());
+    const res = await fetch(url.toString());
     if (!res.ok) throw new Error('Failed to fetch AR/AP');
     return res.json();
 }
@@ -616,8 +650,10 @@ export interface ClientLedgerData {
     entries: LedgerEntry[];
 }
 
-export async function fetchClientLedger(clientId: number): Promise<ClientLedgerData> {
-    const res = await fetch(`${API_BASE_URL}/reports/ledger/${clientId}`);
+export async function fetchClientLedger(clientId: number, firmId?: number): Promise<ClientLedgerData> {
+    const url = new URL(`${API_BASE_URL}/reports/ledger/${clientId}`);
+    if (firmId) url.searchParams.append('firmId', firmId.toString());
+    const res = await fetch(url.toString());
     if (!res.ok) throw new Error('Failed to fetch Client Ledger');
     return res.json();
 }
@@ -625,11 +661,18 @@ export async function fetchClientLedger(clientId: number): Promise<ClientLedgerD
 export interface InventoryValuationData {
     totalValuation: number;
     totalPotentialRevenue: number;
-    topProducts: { id: number; name: string; sku: string; stockQuantity: number; costValue: number; retailValue: number }[];
+    topProducts: { id: number; name: string; sku: string; stockQuantity: number; costValue: number; retailValue: number; firm?: { id: number; name: string; code: string } | null }[];
+    breakdownByFirm?: {
+        firm: { id: number; name: string; code: string };
+        totalValuation: number;
+        totalPotentialRevenue: number;
+    }[];
 }
 
-export async function fetchInventoryValuation(): Promise<InventoryValuationData> {
-    const res = await fetch(`${API_BASE_URL}/reports/inventory-valuation`);
+export async function fetchInventoryValuation(firmId?: number | 'ALL'): Promise<InventoryValuationData> {
+    const url = new URL(`${API_BASE_URL}/reports/inventory-valuation`);
+    if (firmId) url.searchParams.append('firmId', firmId.toString());
+    const res = await fetch(url.toString());
     if (!res.ok) throw new Error('Failed to fetch Inventory Valuation');
     return res.json();
 }

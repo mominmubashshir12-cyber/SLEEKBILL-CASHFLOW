@@ -4,17 +4,18 @@ import { useState, useRef, useEffect } from 'react';
 import { Search, ChevronDown, Plus, Check } from 'lucide-react';
 
 interface Option {
-    id: number;
+    id: number | string;
     name: string;
 }
 
 interface SearchableSelectProps {
     options: Option[];
-    value: number | null;
-    onChange: (value: number | null) => void;
+    value: number | string | null;
+    onChange: (value: number | string | null) => void;
     placeholder?: string;
     allowCreate?: boolean;
-    onCreateNew?: () => void;
+    searchable?: boolean;
+    onCreateNew?: (searchTerm: string) => void;
     className?: string;
 }
 
@@ -24,6 +25,7 @@ export default function SearchableSelect({
     onChange,
     placeholder = "Select...",
     allowCreate = false,
+    searchable = true,
     onCreateNew,
     className = ""
 }: SearchableSelectProps) {
@@ -33,9 +35,9 @@ export default function SearchableSelect({
     const inputRef = useRef<HTMLInputElement>(null);
 
     const sortedOptions = [...options].sort((a, b) => a.name.localeCompare(b.name));
-    const filteredOptions = sortedOptions.filter(option =>
-        option.name.toLowerCase().includes(searchTerm.toLowerCase())
-    );
+    const filteredOptions = searchable
+        ? sortedOptions.filter(option => option.name.toLowerCase().includes(searchTerm.toLowerCase()))
+        : sortedOptions;
 
     const selectedOption = options.find(opt => opt.id === value);
     const displayValue = selectedOption ? selectedOption.name : '';
@@ -57,7 +59,7 @@ export default function SearchableSelect({
         }
     }, [isOpen]);
 
-    const handleSelect = (optionId: number | null) => {
+    const handleSelect = (optionId: number | string | null) => {
         onChange(optionId);
         setIsOpen(false);
         setSearchTerm('');
@@ -70,7 +72,7 @@ export default function SearchableSelect({
                 className={`w-full bg-surface-highlight border border-border-base rounded-2xl px-5 py-3 text-text-primary transition-all cursor-pointer group flex items-center justify-between
                     ${isOpen ? 'ring-2 ring-brand-primary/30 border-brand-primary/30 bg-surface-hover' : 'hover:bg-surface-hover hover:border-border-bright'}`}
             >
-                {isOpen ? (
+                {isOpen && searchable ? (
                     <div className="flex items-center gap-2 w-full">
                         <Search className="w-4 h-4 text-text-tertiary" />
                         <input
@@ -123,15 +125,15 @@ export default function SearchableSelect({
                         )}
                     </div>
 
-                    {allowCreate && onCreateNew && (
+                    {allowCreate && onCreateNew && searchTerm.trim() && (
                         <div
-                            onClick={() => { setIsOpen(false); onCreateNew(); }}
+                            onClick={() => { setIsOpen(false); onCreateNew(searchTerm); setSearchTerm(''); }}
                             className="px-5 py-4 bg-brand-primary/5 hover:bg-brand-primary/10 cursor-pointer text-brand-primary text-xs font-black uppercase tracking-widest border-t border-border-base flex items-center gap-3 transition-colors"
                         >
                             <div className="p-1 bg-brand-primary/20 rounded-md">
                                 <Plus className="w-3 h-3" />
                             </div>
-                            Record New Entity
+                            Record "{searchTerm}"
                         </div>
                     )}
                 </div>

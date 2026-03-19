@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import { Upload, FileSpreadsheet, CheckCircle2, AlertCircle, Loader2, Users, Package, FileText, ArrowUpRight } from "lucide-react";
 import { importSleekBill, fetchImportLogs } from "@/app/lib/api";
+import { useFirm } from "@/contexts/FirmContext";
 
 const STAGES = [
     "Parsing file...",
@@ -20,13 +21,20 @@ export default function ImportPage() {
     const [currentStage, setCurrentStage] = useState(0);
     const [result, setResult] = useState<any>(null);
     const [error, setError] = useState<string | null>(null);
+    const { currentFirm, isFirmsLoading } = useFirm();
     const [logs, setLogs] = useState<any[]>([]);
 
-    useEffect(() => { loadLogs(); }, []);
+    useEffect(() => {
+        if (currentFirm) {
+            loadLogs();
+        } else if (!isFirmsLoading) {
+            setImporting(false);
+        }
+    }, [currentFirm, isFirmsLoading]);
 
     async function loadLogs() {
         try {
-            const data = await fetchImportLogs();
+            const data = await fetchImportLogs(currentFirm?.id);
             setLogs(data);
         } catch (err) { console.error(err); }
     }
@@ -52,7 +60,7 @@ export default function ImportPage() {
         setResult(null);
 
         try {
-            const data = await importSleekBill(file);
+            const data = await importSleekBill(file, currentFirm?.id);
             setCurrentStage(5); // Complete
             setResult(data.summary);
             loadLogs();

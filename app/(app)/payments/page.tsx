@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/hooks/useSafeRouter";
 import { ArrowLeftRight } from "lucide-react";
 
 export default function PaymentsRedirectPage() {

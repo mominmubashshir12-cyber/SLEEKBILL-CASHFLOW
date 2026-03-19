@@ -1,4 +1,5 @@
 "use client";
+import { toast } from "sonner";
 
 import { useState, useEffect } from 'react';
 import { API_BASE_URL, type Person } from '@/app/lib/api';
@@ -66,7 +67,7 @@ export default function PartiesManager({ isOpen, onClose, onUpdate }: PartiesMan
             await loadPersons();
             if (onUpdate) onUpdate();
         } catch (err) {
-            showAlert('Failed to create party', { type: 'error' });
+            toast.error('Failed to create party');
         }
     }
 
@@ -84,7 +85,7 @@ export default function PartiesManager({ isOpen, onClose, onUpdate }: PartiesMan
             await loadPersons();
             if (onUpdate) onUpdate();
         } catch (err) {
-            showAlert('Failed to update party', { type: 'error' });
+            toast.error('Failed to update party');
         }
     }
 
@@ -110,7 +111,7 @@ export default function PartiesManager({ isOpen, onClose, onUpdate }: PartiesMan
             await loadPersons();
             if (onUpdate) onUpdate();
         } catch (err: any) {
-            showAlert(err.message, { type: 'error' });
+            toast.error(err.message);
         }
     }
 
@@ -131,9 +132,9 @@ export default function PartiesManager({ isOpen, onClose, onUpdate }: PartiesMan
             setTargetId('');
             await loadPersons();
             if (onUpdate) onUpdate();
-            showAlert(`Moved transactions and deleted "${reassignData.name}" successfully.`, { type: 'success' });
+            toast.success(`Moved transactions and deleted "${reassignData.name}" successfully.`);
         } catch (err: any) {
-            showAlert('Merge failed: ' + err.message, { type: 'error' });
+            toast.error('Merge failed: ' + err.message);
         } finally {
             setIsMerging(false);
         }

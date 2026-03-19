@@ -1,13 +1,15 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useRouter } from "@/hooks/useSafeRouter";;
 import {
     ArrowLeft, CheckCircle2, Clock, XCircle, Send,
     RefreshCw, FileText, Edit2, Loader2, Download
 } from "lucide-react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import { toast } from "sonner";
 async function getLogoBase64(): Promise<string | null> {
     try {
         const res = await fetch("/horizon-logo.png");
@@ -83,7 +85,12 @@ const NEXT_STATUS: Record<string, string[]> = {
     CONVERTED: [],
 };
 
-const fmt2 = (n: number) => Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmt2 = (n: number) => {
+    // Safe numeric formatting for jsPDF (avoids Unicode glitches from toLocaleString)
+    const parts = Number(n).toFixed(2).split(".");
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    return parts.join(".");
+};
 const fmtDate = (d: string) => new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 const clientName = (q: Quote) => q.client?.companyName || q.client?.person?.name || "—";
 
@@ -112,7 +119,7 @@ function amountInWords(amount: number): string {
 async function generateQuotePDF(quote: Quote) {
     const logoB64 = await getLogoBase64();
     let biz: any = {};
-    try { const r = await fetch(`${API}/business-profile`); if (r.ok) biz = await r.json(); } catch {}
+    try { const r = await fetch(`${API}/business-profile`); if (r.ok) biz = await r.json(); } catch { }
 
     const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
     const W = doc.internal.pageSize.getWidth();
@@ -121,11 +128,11 @@ async function generateQuotePDF(quote: Quote) {
     const isInterState = quote.placeOfSupply && quote.placeOfSupply !== (biz.state || "Maharashtra");
 
     // ── Print-safe palette (works in B&W and colour) ─────────────────────────────
-    const navy:  [number,number,number] = [25, 50, 100];   // prints dark gray in B&W
-    const dark:  [number,number,number] = [20, 20, 20];
-    const mid:   [number,number,number] = [80, 80, 80];
-    const light: [number,number,number] = [242, 242, 242]; // prints light gray in B&W
-    const bdr:   [number,number,number] = [160, 160, 160];
+    const navy: [number, number, number] = [25, 50, 100];   // prints dark gray in B&W
+    const dark: [number, number, number] = [20, 20, 20];
+    const mid: [number, number, number] = [80, 80, 80];
+    const light: [number, number, number] = [242, 242, 242]; // prints light gray in B&W
+    const bdr: [number, number, number] = [160, 160, 160];
 
     // ── HEADER: light gray band, logo left, QUOTATION right ─────────────────────
     doc.setFillColor(...light);
@@ -136,7 +143,7 @@ async function generateQuotePDF(quote: Quote) {
     doc.rect(0, 56, W, 0.8, "F"); // separator
 
     // Logo
-    if (logoB64) try { doc.addImage(logoB64, "PNG", 10, 6, 26, 26); } catch {}
+    if (logoB64) try { doc.addImage(logoB64, "PNG", 10, 6, 26, 26); } catch { }
 
     // Company info (right of logo)
     doc.setFontSize(11); doc.setFont("helvetica", "bold"); doc.setTextColor(...dark);
@@ -167,7 +174,7 @@ async function generateQuotePDF(quote: Quote) {
     let hRy = 33;
     const metaRows: [string, string][] = [
         ["Issue Date", fmtDate(quote.date)],
-        ...(quote.validUntil ? [["Valid Until", fmtDate(quote.validUntil)] as [string,string]] : []),
+        ...(quote.validUntil ? [["Valid Until", fmtDate(quote.validUntil)] as [string, string]] : []),
         ["Place of Supply", quote.placeOfSupply || "Maharashtra"],
         ["Tax Type", isInterState ? "Inter-state (IGST)" : "Intra-state (CGST+SGST)"],
     ];
@@ -342,7 +349,7 @@ async function generateQuotePDF(quote: Quote) {
     doc.setFontSize(7.5); doc.setFont("helvetica", "bold"); doc.setTextColor(...mid);
     doc.text("Amount in Words:", 18, wordsY + 2);
     doc.setFont("helvetica", "normal"); doc.setTextColor(...dark);
-    const words = doc.splitTextToSize(`INR ${amountInWords(roundedTotal)}`, W - 90);
+    const words = doc.splitTextToSize(`Rs. ${amountInWords(roundedTotal)}`, W - 90);
     doc.text(words, 60, wordsY + 2);
 
     let finalY = wordsY + Math.max(words.length * 4.5, 13);
@@ -362,7 +369,8 @@ async function generateQuotePDF(quote: Quote) {
     }
 
     // Signature box
-    const sigX = W - 62, sigY = finalY - 2;
+    const sigX = W - 62;
+    const sigY = Math.max(finalY + 10, afterTable + boxH + 20);
     doc.setDrawColor(...bdr); doc.setFillColor(255, 255, 255);
     doc.rect(sigX, sigY, 48, 26, "FD");
     doc.setFontSize(7.5); doc.setFont("helvetica", "bold"); doc.setTextColor(...dark);
@@ -382,7 +390,8 @@ async function generateQuotePDF(quote: Quote) {
     doc.text(quote.quoteNumber, 14, H - 5);
     doc.text("Page 1 of 1", W - 14, H - 5, { align: "right" });
 
-    doc.save(`Quotation_${quote.quoteNumber}.pdf`);
+    doc.save(`Quotation_.pdf`);
+    toast.success("Quote PDF Downloaded Successfully");
 }
 
 export default function QuoteDetailView({ id }: { id: string }) {
@@ -435,7 +444,7 @@ export default function QuoteDetailView({ id }: { id: string }) {
             if (!res.ok) { const e = await res.json(); throw new Error(e.error || "Failed"); }
             const { invoice } = await res.json();
             router.push(`/invoices/${invoice.id}`);
-        } catch (err: any) { alert(err.message); setConverting(false); }
+        } catch (err: any) { toast.error(err.message); setConverting(false); }
     }
 
     if (loading) return (
@@ -538,7 +547,7 @@ export default function QuoteDetailView({ id }: { id: string }) {
                             This will create a new invoice from <span className="text-text-primary font-bold">{quote.quoteNumber}</span> for {clientName(quote)}.
                         </p>
                         <div className="bg-violet-500/10 border border-violet-500/20 rounded-xl p-4 text-sm text-violet-500">
-                            Grand Total: <span className="font-bold font-mono text-lg">₹{Number(quote.grandTotal).toLocaleString("en-IN")}</span>
+                            Grand Total: <span className="font-bold font-mono text-lg">Rs. {Number(quote.grandTotal).toLocaleString("en-IN")}</span>
                         </div>
                         <div className="grid grid-cols-2 gap-4">
                             <div>
@@ -624,16 +633,16 @@ export default function QuoteDetailView({ id }: { id: string }) {
                                     <td className="px-5 py-4 text-text-secondary font-mono text-xs">{item.hsnCode || "—"}</td>
                                     <td className="px-5 py-4 text-right text-text-primary font-mono">{item.quantity}</td>
                                     <td className="px-5 py-4 text-text-secondary text-xs font-medium uppercase">{item.unit || "—"}</td>
-                                    <td className="px-5 py-4 text-right text-text-secondary font-mono">₹{fmt2(item.rate)}</td>
+                                    <td className="px-5 py-4 text-right text-text-secondary font-mono">Rs. {fmt2(item.rate)}</td>
                                     <td className="px-5 py-4 text-right text-text-secondary font-mono">{item.discountPercent > 0 ? `${item.discountPercent}%` : "—"}</td>
-                                    <td className="px-5 py-4 text-right text-text-secondary font-mono font-medium">₹{fmt2(item.taxableAmount)}</td>
+                                    <td className="px-5 py-4 text-right text-text-secondary font-mono font-medium">Rs. {fmt2(item.taxableAmount)}</td>
                                     <td className="px-5 py-4 text-center text-xs text-text-tertiary font-mono">{item.gstRate}%</td>
                                     {isInterState
-                                        ? <td className="px-5 py-4 text-right text-violet-500 font-mono text-xs font-bold">₹{fmt2(item.igstAmount)}</td>
-                                        : (<><td className="px-5 py-4 text-right text-violet-500 font-mono text-xs font-bold">₹{fmt2(item.cgstAmount)}</td>
-                                            <td className="px-5 py-4 text-right text-violet-500 font-mono text-xs font-bold">₹{fmt2(item.sgstAmount)}</td></>)
+                                        ? <td className="px-5 py-4 text-right text-violet-500 font-mono text-xs font-bold">Rs. {fmt2(item.igstAmount)}</td>
+                                        : (<><td className="px-5 py-4 text-right text-violet-500 font-mono text-xs font-bold">Rs. {fmt2(item.cgstAmount)}</td>
+                                            <td className="px-5 py-4 text-right text-violet-500 font-mono text-xs font-bold">Rs. {fmt2(item.sgstAmount)}</td></>)
                                     }
-                                    <td className="px-5 py-4 text-right text-text-primary font-mono font-black tracking-tight">₹{fmt2(item.totalAmount)}</td>
+                                    <td className="px-5 py-4 text-right text-text-primary font-mono font-black tracking-tight">Rs. {fmt2(item.totalAmount)}</td>
                                 </tr>
                             ))}
                         </tbody>
@@ -660,10 +669,10 @@ export default function QuoteDetailView({ id }: { id: string }) {
                                 {Object.entries(gstBreakdown).map(([rate, vals]) => (
                                     <tr key={rate}>
                                         <td className="py-3 text-text-secondary font-medium font-mono">{rate}%</td>
-                                        <td className="py-3 text-right font-mono text-text-secondary font-medium">₹{fmt2(vals.taxable)}</td>
-                                        {isInterState ? <td className="py-3 text-right font-mono text-violet-500 font-medium">₹{fmt2(vals.igst)}</td>
-                                            : (<><td className="py-3 text-right font-mono text-violet-500 font-medium">₹{fmt2(vals.cgst)}</td>
-                                                <td className="py-3 text-right font-mono text-violet-500 font-medium">₹{fmt2(vals.sgst)}</td></>)
+                                        <td className="py-3 text-right font-mono text-text-secondary font-medium">Rs. {fmt2(vals.taxable)}</td>
+                                        {isInterState ? <td className="py-3 text-right font-mono text-violet-500 font-medium">Rs. {fmt2(vals.igst)}</td>
+                                            : (<><td className="py-3 text-right font-mono text-violet-500 font-medium">Rs. {fmt2(vals.cgst)}</td>
+                                                <td className="py-3 text-right font-mono text-violet-500 font-medium">Rs. {fmt2(vals.sgst)}</td></>)
                                         }
                                     </tr>
                                 ))}
@@ -675,11 +684,11 @@ export default function QuoteDetailView({ id }: { id: string }) {
                 {/* Summary */}
                 <div className="bg-surface hover:border-violet-500/30 transition-colors rounded-2xl border border-border-base p-6 space-y-4 shadow-sm">
                     <p className="text-[10px] font-black tracking-widest text-text-tertiary uppercase flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-violet-500"></span>Summary</p>
-                    <div className="flex justify-between text-sm font-medium"><span className="text-text-secondary">Subtotal</span><span className="font-mono text-text-primary">₹{fmt2(quote.subtotal)}</span></div>
-                    <div className="flex justify-between text-sm font-medium"><span className="text-text-secondary">Total Tax</span><span className="font-mono text-violet-500">₹{fmt2(quote.totalTax)}</span></div>
+                    <div className="flex justify-between text-sm font-medium"><span className="text-text-secondary">Subtotal</span><span className="font-mono text-text-primary">Rs. {fmt2(quote.subtotal)}</span></div>
+                    <div className="flex justify-between text-sm font-medium"><span className="text-text-secondary">Total Tax</span><span className="font-mono text-violet-500">Rs. {fmt2(quote.totalTax)}</span></div>
                     <div className="border-t border-border-base pt-4 flex justify-between items-center">
                         <span className="text-text-primary font-black uppercase tracking-widest text-xs">Grand Total</span>
-                        <span className="font-mono font-black text-3xl tracking-tight text-violet-500">₹{Number(quote.grandTotal).toLocaleString("en-IN")}</span>
+                        <span className="font-mono font-black text-3xl tracking-tight text-violet-500">Rs. {Number(quote.grandTotal).toLocaleString("en-IN")}</span>
                     </div>
                 </div>
             </div>

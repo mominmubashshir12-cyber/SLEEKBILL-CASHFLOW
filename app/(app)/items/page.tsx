@@ -1,11 +1,13 @@
 "use client";
+import { toast } from "sonner";
 
 import { useState, useEffect, useMemo } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/hooks/useSafeRouter";
 import {
     Package, Plus, Search, AlertTriangle, Edit,
     X, ArrowUpCircle, ArrowDownCircle, Loader2, BarChart2
 } from "lucide-react";
+import { useFirm } from "@/contexts/FirmContext";
 
 const API = "http://localhost:3456/api";
 
@@ -44,6 +46,7 @@ type StockFilter = "ALL" | "LOW" | "OUT" | "PRODUCTS" | "SERVICES";
 
 export default function ItemsPage() {
     const router = useRouter();
+    const { currentFirm, isFirmsLoading } = useFirm();
     const [products, setProducts] = useState<Product[]>([]);
     const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState("");
@@ -62,12 +65,18 @@ export default function ItemsPage() {
     const [adjNote, setAdjNote] = useState("");
     const [adjSaving, setAdjSaving] = useState(false);
 
-    useEffect(() => { load(); }, []);
+    useEffect(() => {
+        if (currentFirm) {
+            load();
+        } else if (!isFirmsLoading) {
+            setLoading(false);
+        }
+    }, [currentFirm, isFirmsLoading]);
 
     async function load() {
         try {
             setLoading(true);
-            const res = await fetch(`${API}/products`);
+            const res = await fetch(`${API}/products?firmId=${currentFirm?.id}`);
             const data = await res.json();
             setProducts(Array.isArray(data) ? data : []);
         } catch (e) { console.error(e); }
@@ -128,12 +137,15 @@ export default function ItemsPage() {
             const method = editing ? "PUT" : "POST";
             const res = await fetch(url, {
                 method, headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(form),
+                body: JSON.stringify({ ...form, firmId: currentFirm?.id }),
             });
-            if (!res.ok) throw new Error("Failed to save product");
+            if (!res.ok) {
+                const errData = await res.json().catch(() => ({}));
+                throw new Error(errData.error || "Failed to save product");
+            }
             setShowForm(false); setEditing(null); setForm(emptyForm);
             load();
-        } catch (e: any) { alert(e.message); }
+        } catch (e: any) { toast.error(e.message); }
         finally { setSaving(false); }
     }
 
@@ -159,10 +171,13 @@ export default function ItemsPage() {
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ type: adjType, quantity: Number(adjQty), note: adjNote }),
             });
-            if (!res.ok) throw new Error("Failed to adjust stock");
+            if (!res.ok) {
+                const errData = await res.json().catch(() => ({}));
+                throw new Error(errData.error || "Failed to adjust stock");
+            }
             setAdjustProd(null); setAdjQty(1); setAdjNote("");
             load();
-        } catch (e: any) { alert(e.message); }
+        } catch (e: any) { toast.error(e.message); }
         finally { setAdjSaving(false); }
     }
 
@@ -280,7 +295,7 @@ export default function ItemsPage() {
                 <table className="w-full">
                     <thead>
                         <tr className="bg-surface-highlight border-b border-border-base">
-                            {["Product Name", "SKU", "HSN", "Unit", "Purchase ₹", "Selling ₹", "Stock", "GST%", ""].map((h, i) => (
+                            {["Product Name", "SKU", "HSN", "Unit", "Purchase (₹)", "Selling (₹)", "Stock", "GST%", ""].map((h, i) => (
                                 <th key={i} className={`text-[10px] font-black tracking-widest text-text-tertiary uppercase px-5 py-4 ${i >= 4 && i <= 6 ? "text-right" : "text-left"
                                     }`}>{h}</th>
                             ))}

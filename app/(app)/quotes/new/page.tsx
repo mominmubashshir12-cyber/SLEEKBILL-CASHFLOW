@@ -2,8 +2,10 @@
 
 import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/hooks/useSafeRouter";
 import { ArrowLeft, Plus, Trash2, Save, Loader2, Search, ChevronDown } from "lucide-react";
+import { useFirm } from "@/contexts/FirmContext";
+import { toast } from "sonner";
 
 const API = "http://localhost:3456/api";
 const BUSINESS_STATE = "Maharashtra";
@@ -96,6 +98,7 @@ function SearchableSelect<T extends { id: number }>({ items, value, onChange, pl
 
 export default function NewQuotePage() {
     const router = useRouter();
+    const { currentFirm, isFirmsLoading } = useFirm();
     const [clients, setClients] = useState<Client[]>([]);
     const [products, setProducts] = useState<Product[]>([]);
     const [loading, setLoading] = useState(true);
@@ -112,13 +115,21 @@ export default function NewQuotePage() {
     const newItem = (): LineItem => ({ _key: Date.now() + Math.random(), productId: "", description: "", sku: "", hsnCode: "", quantity: 1, unit: "Pcs", rate: 0, discountPercent: 0, gstRate: 18 });
     const [items, setItems] = useState<LineItem[]>([newItem()]);
 
-    useEffect(() => { loadDeps(); }, []);
+    useEffect(() => {
+        if (currentFirm) {
+            loadDeps();
+        } else if (!isFirmsLoading) {
+            setLoading(false);
+        }
+    }, [currentFirm, isFirmsLoading]);
 
     async function loadDeps() {
         try {
             setLoading(true);
             const [cRes, pRes, nRes] = await Promise.all([
-                fetch(`${API}/clients`), fetch(`${API}/products`), fetch(`${API}/quotes/next-number`)
+                fetch(`${API}/clients?firmId=${currentFirm?.id}`),
+                fetch(`${API}/products?firmId=${currentFirm?.id}`),
+                fetch(`${API}/quotes/next-number?firmId=${currentFirm?.id}`),
             ]);
             const [cData, pData, nData] = await Promise.all([cRes.json(), pRes.json(), nRes.json()]);
             setClients(Array.isArray(cData) ? cData.filter((c: Client) => c.type === "CUSTOMER" || c.type === "BOTH") : []);
@@ -167,8 +178,8 @@ export default function NewQuotePage() {
 
     async function handleSubmit(e: React.FormEvent) {
         e.preventDefault();
-        if (!clientId) { alert("Please select a client"); return; }
-        if (!items[0]?.description) { alert("Please add at least one item"); return; }
+        if (!clientId) { toast.error("Please select a client"); return; }
+        if (!items[0]?.description) { toast.error("Please add at least one item"); return; }
         setSaving(true);
         try {
             const res = await fetch(`${API}/quotes`, {
@@ -176,7 +187,7 @@ export default function NewQuotePage() {
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     quoteNumber, date, validUntil: validUntil || undefined,
-                    clientId: Number(clientId), placeOfSupply, notes, terms,
+                    clientId: Number(clientId), placeOfSupply, notes, terms, firmId: currentFirm?.id,
                     items: items.map(it => ({
                         productId: it.productId || undefined, description: it.description,
                         sku: it.sku, hsnCode: it.hsnCode, quantity: Number(it.quantity),
@@ -186,8 +197,9 @@ export default function NewQuotePage() {
             });
             if (!res.ok) { const e = await res.json(); throw new Error(e.error || "Failed"); }
             const data = await res.json();
+            toast.success("Quotation created successfully!");
             router.push(`/quotes/${data.id}`);
-        } catch (err: any) { alert(err.message); }
+        } catch (err: any) { toast.error(err.message); }
         finally { setSaving(false); }
     }
 
@@ -265,8 +277,8 @@ export default function NewQuotePage() {
                         }`}>
                         <div className="w-2 h-2 rounded-full bg-current shadow-[0_0_8px_currentColor]" />
                         {isInterState
-                            ? `INTER-STATE SUPPLY — IGST: ₹${fmt2(calc.igstTotal)}`
-                            : `INTRA-STATE SUPPLY — CGST: ₹${fmt2(calc.cgstTotal)} + SGST: ₹${fmt2(calc.sgstTotal)}`
+                            ? `INTER-STATE SUPPLY — IGST: Rs. ${fmt2(calc.igstTotal)}`
+                            : `INTRA-STATE SUPPLY — CGST: Rs. ${fmt2(calc.cgstTotal)} + SGST: Rs. ${fmt2(calc.sgstTotal)}`
                         }
                     </div>
 
@@ -287,11 +299,11 @@ export default function NewQuotePage() {
                                         <th className="text-left px-5 py-4" style={{ minWidth: '120px' }}>HSN</th>
                                         <th className="text-right px-5 py-4" style={{ minWidth: '100px' }}>Qty</th>
                                         <th className="text-left px-5 py-4" style={{ minWidth: '100px' }}>Unit</th>
-                                        <th className="text-right px-5 py-4" style={{ minWidth: '140px' }}>Rate (₹)</th>
+                                        <th className="text-right px-5 py-4" style={{ minWidth: '140px' }}>Rate (Rs. )</th>
                                         <th className="text-right px-5 py-4" style={{ minWidth: '100px' }}>Disc%</th>
-                                        <th className="text-right px-5 py-4" style={{ minWidth: '140px' }}>Taxable (₹)</th>
-                                        <th className="text-right px-5 py-4" style={{ minWidth: '140px' }}>{isInterState ? "IGST (₹)" : "CGST+SGST"}</th>
-                                        <th className="text-right px-5 py-4" style={{ minWidth: '160px' }}>Total (₹)</th>
+                                        <th className="text-right px-5 py-4" style={{ minWidth: '140px' }}>Taxable (Rs. )</th>
+                                        <th className="text-right px-5 py-4" style={{ minWidth: '140px' }}>{isInterState ? "IGST (Rs. )" : "CGST+SGST"}</th>
+                                        <th className="text-right px-5 py-4" style={{ minWidth: '160px' }}>Total (Rs. )</th>
                                         <th className="w-12 px-5 py-4" />
                                     </tr>
                                 </thead>
@@ -395,18 +407,18 @@ export default function NewQuotePage() {
                             <span className="w-1.5 h-1.5 rounded-full bg-violet-500"></span>
                             Summary
                         </h2>
-                        <div className="flex justify-between text-sm font-medium"><span className="text-text-secondary">Subtotal</span><span className="font-mono text-text-primary">₹{fmt2(calc.subtotal)}</span></div>
+                        <div className="flex justify-between text-sm font-medium"><span className="text-text-secondary">Subtotal</span><span className="font-mono text-text-primary">Rs. {fmt2(calc.subtotal)}</span></div>
                         <div className="border-t border-border-base pt-4 space-y-3">
                             {isInterState
-                                ? <div className="flex justify-between text-sm font-medium"><span className="text-text-secondary">IGST</span><span className="font-mono text-violet-500">₹{fmt2(calc.igstTotal)}</span></div>
-                                : (<><div className="flex justify-between text-sm font-medium"><span className="text-text-secondary">CGST</span><span className="font-mono text-violet-500">₹{fmt2(calc.cgstTotal)}</span></div>
-                                    <div className="flex justify-between text-sm font-medium"><span className="text-text-secondary">SGST</span><span className="font-mono text-violet-500">₹{fmt2(calc.sgstTotal)}</span></div></>)
+                                ? <div className="flex justify-between text-sm font-medium"><span className="text-text-secondary">IGST</span><span className="font-mono text-violet-500">Rs. {fmt2(calc.igstTotal)}</span></div>
+                                : (<><div className="flex justify-between text-sm font-medium"><span className="text-text-secondary">CGST</span><span className="font-mono text-violet-500">Rs. {fmt2(calc.cgstTotal)}</span></div>
+                                    <div className="flex justify-between text-sm font-medium"><span className="text-text-secondary">SGST</span><span className="font-mono text-violet-500">Rs. {fmt2(calc.sgstTotal)}</span></div></>)
                             }
-                            <div className="flex justify-between text-sm font-bold pt-1"><span className="text-text-primary">Total Tax</span><span className="font-mono text-text-primary">₹{fmt2(calc.taxTotal)}</span></div>
+                            <div className="flex justify-between text-sm font-bold pt-1"><span className="text-text-primary">Total Tax</span><span className="font-mono text-text-primary">Rs. {fmt2(calc.taxTotal)}</span></div>
                         </div>
                         <div className="border-t border-border-base pt-5 pb-2">
                             <div className="text-[10px] font-black text-text-tertiary uppercase tracking-widest mb-1.5">Grand Total</div>
-                            <div className="text-4xl font-black text-violet-500 font-mono tracking-tight">₹{calc.grand.toLocaleString("en-IN")}</div>
+                            <div className="text-4xl font-black text-violet-500 font-mono tracking-tight">Rs. {calc.grand.toLocaleString("en-IN")}</div>
                         </div>
                         <button type="submit" disabled={saving}
                             className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-violet-600 text-white font-black uppercase tracking-widest text-xs hover:bg-violet-700 disabled:opacity-50 transition-colors shadow-[0_8px_20px_rgba(124,58,237,0.3)] mt-2">

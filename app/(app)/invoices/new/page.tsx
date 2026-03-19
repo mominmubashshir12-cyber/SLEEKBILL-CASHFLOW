@@ -1,8 +1,10 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/hooks/useSafeRouter";
 import { ArrowLeft, Plus, Trash2, Save, Loader2, Search, ChevronDown } from "lucide-react";
+import { toast } from "sonner";
+import { useFirm } from "@/contexts/FirmContext";
 
 const API = "http://localhost:3456/api";
 
@@ -138,6 +140,7 @@ function SearchableSelect<T extends { id: number }>({
 // ─── Main Page ─────────────────────────────────────────────────────────────────
 export default function NewInvoicePage() {
     const router = useRouter();
+    const { currentFirm, isFirmsLoading } = useFirm();
 
     const [clients, setClients] = useState<Client[]>([]);
     const [products, setProducts] = useState<Product[]>([]);
@@ -166,15 +169,21 @@ export default function NewInvoicePage() {
     });
     const [items, setItems] = useState<LineItem[]>([newItem()]);
 
-    useEffect(() => { loadInitial(); }, []);
+    useEffect(() => {
+        if (currentFirm) {
+            loadInitial();
+        } else if (!isFirmsLoading) {
+            setLoading(false);
+        }
+    }, [currentFirm, isFirmsLoading]);
 
     async function loadInitial() {
         try {
             setLoading(true);
             const [cRes, pRes, nRes] = await Promise.all([
-                fetch(`${API}/clients?type=CUSTOMER`),
-                fetch(`${API}/products`),
-                fetch(`${API}/invoices/next-number`),
+                fetch(`${API}/clients?type=CUSTOMER&firmId=${currentFirm?.id}`),
+                fetch(`${API}/products?firmId=${currentFirm?.id}`),
+                fetch(`${API}/invoices/next-number?firmId=${currentFirm?.id}`),
             ]);
             const [cData, pData, nData] = await Promise.all([cRes.json(), pRes.json(), nRes.json()]);
             setClients(Array.isArray(cData) ? cData : []);
@@ -255,8 +264,8 @@ export default function NewInvoicePage() {
     // ─── Submit
     async function handleSubmit(e: React.FormEvent) {
         e.preventDefault();
-        if (!clientId) { alert("Please select a client"); return; }
-        if (!items[0]?.description) { alert("Please add at least one item"); return; }
+        if (!clientId) { toast.error("Please select a client"); return; }
+        if (!items[0]?.description) { toast.error("Please add at least one item"); return; }
 
         setSubmitting(true);
         try {
@@ -267,7 +276,7 @@ export default function NewInvoicePage() {
                     invoiceNumber, date, dueDate: dueDate || null,
                     clientId: Number(clientId), placeOfSupply,
                     discountPercent: Number(discountPercent),
-                    notes, terms,
+                    notes, terms, firmId: currentFirm?.id,
                     items: items.map(it => ({
                         productId: it.productId || null,
                         description: it.description,
@@ -283,9 +292,10 @@ export default function NewInvoicePage() {
             });
             if (!res.ok) { const err = await res.json(); throw new Error(err.error || "Failed to create invoice"); }
             const data = await res.json();
-            router.push(`/invoices/${data.id}`);
+            toast.success("Invoice created successfully!");
+            router.push(`/invoices/`);
         } catch (err: any) {
-            alert(err.message || "Failed to create invoice");
+            toast.error(err.message || "Failed to create invoice");
         } finally {
             setSubmitting(false);
         }
@@ -393,8 +403,8 @@ export default function NewInvoicePage() {
                             }`}>
                             <div className="w-2 h-2 rounded-full bg-current shadow-[0_0_8px_currentColor]" />
                             {isInterState
-                                ? `INTER-STATE SUPPLY — IGST: ₹${fmt(calc.igstTotal)}`
-                                : `INTRA-STATE SUPPLY — CGST: ₹${fmt(calc.cgstTotal)} + SGST: ₹${fmt(calc.sgstTotal)}`
+                                ? `INTER-STATE SUPPLY — IGST: Rs. ${fmt(calc.igstTotal)}`
+                                : `INTRA-STATE SUPPLY — CGST: Rs. ${fmt(calc.cgstTotal)} + SGST: Rs. ${fmt(calc.sgstTotal)}`
                             }
                         </div>
                     </div>
@@ -415,13 +425,13 @@ export default function NewInvoicePage() {
                                         <th className="text-right px-4 py-4" style={{ minWidth: '100px' }}>Qty</th>
                                         <th className="text-left px-4 py-4" style={{ minWidth: '100px' }}>Unit</th>
                                         <th className="text-center px-4 py-4" style={{ minWidth: '100px' }}>GST %</th>
-                                        <th className="text-right px-4 py-4" style={{ minWidth: '140px' }}>Rate (₹)</th>
+                                        <th className="text-right px-4 py-4" style={{ minWidth: '140px' }}>Rate (Rs. )</th>
                                         <th className="text-right px-4 py-4" style={{ minWidth: '100px' }}>Disc %</th>
-                                        <th className="text-right px-4 py-4" style={{ minWidth: '140px' }}>Taxable (₹)</th>
+                                        <th className="text-right px-4 py-4" style={{ minWidth: '140px' }}>Taxable (Rs. )</th>
                                         <th className="text-right px-4 py-4" style={{ minWidth: '140px' }}>
-                                            {isInterState ? "IGST (₹)" : "CGST+SGST (₹)"}
+                                            {isInterState ? "IGST (Rs. )" : "CGST+SGST (Rs. )"}
                                         </th>
-                                        <th className="text-right px-4 py-4" style={{ minWidth: '160px' }}>Total (₹)</th>
+                                        <th className="text-right px-4 py-4" style={{ minWidth: '160px' }}>Total (Rs. )</th>
                                         <th className="w-12"></th>
                                     </tr>
                                 </thead>
@@ -459,8 +469,8 @@ export default function NewInvoicePage() {
                                                             <span className="text-[10px] font-bold text-text-tertiary uppercase tracking-tight">Tax Breakdown:</span>
                                                             <span className="text-[10px] font-mono font-bold text-brand-primary">
                                                                 {isInterState
-                                                                    ? `IGST (₹${fmt(row?.igst || 0)})`
-                                                                    : `CGST (₹${fmt(row?.cgst || 0)}) + SGST (₹${fmt(row?.sgst || 0)})`
+                                                                    ? `IGST (Rs. ${fmt(row?.igst || 0)})`
+                                                                    : `CGST (Rs. ${fmt(row?.cgst || 0)}) + SGST (Rs. ${fmt(row?.sgst || 0)})`
                                                                 }
                                                             </span>
                                                         </div>
@@ -643,7 +653,7 @@ export default function NewInvoicePage() {
                     <div className="sticky top-6 bg-surface rounded-2xl border border-border-base p-6 space-y-4 shadow-xl">
                         <h2 className="text-[10px] font-black tracking-widest text-text-tertiary uppercase mb-6 pb-4 border-b border-border-base">Summary</h2>
 
-                        <TotalsRow label="Subtotal" value={`₹${fmt(calc.subtotal)}`} />
+                        <TotalsRow label="Subtotal" value={`Rs. ${fmt(calc.subtotal)}`} />
 
                         {/* Global discount */}
                         <div className="flex items-center justify-between">
@@ -657,39 +667,39 @@ export default function NewInvoicePage() {
                         </div>
 
                         {calc.discAmount > 0 && (
-                            <TotalsRow label="Discount Amount" value={`-₹${fmt(calc.discAmount)}`} cls="text-emerald-500" />
+                            <TotalsRow label="Discount Amount" value={`-Rs. ${fmt(calc.discAmount)}`} cls="text-emerald-500" />
                         )}
 
                         <div className="border-t border-border-base pt-4">
-                            <TotalsRow label="Taxable Amount" value={`₹${fmt(calc.taxableNet)}`} bold />
+                            <TotalsRow label="Taxable Amount" value={`Rs. ${fmt(calc.taxableNet)}`} bold />
                         </div>
 
                         {calc.taxTotal > 0 && (
                             <div className="bg-surface-highlight rounded-xl border border-border-base p-4 space-y-2.5">
                                 <div className="text-[10px] font-black text-text-tertiary uppercase tracking-widest mb-1">Tax Split</div>
                                 {isInterState ? (
-                                    <TotalsRow label="IGST (Total)" value={`₹${fmt(calc.igstTotal)}`} cls="text-purple-500" />
+                                    <TotalsRow label="IGST (Total)" value={`Rs. ${fmt(calc.igstTotal)}`} cls="text-purple-500" />
                                 ) : (
                                     <>
-                                        <TotalsRow label="CGST (Central)" value={`₹${fmt(calc.cgstTotal)}`} cls="text-brand-primary" />
-                                        <TotalsRow label="SGST (State)" value={`₹${fmt(calc.sgstTotal)}`} cls="text-brand-primary" />
+                                        <TotalsRow label="CGST (Central)" value={`Rs. ${fmt(calc.cgstTotal)}`} cls="text-brand-primary" />
+                                        <TotalsRow label="SGST (State)" value={`Rs. ${fmt(calc.sgstTotal)}`} cls="text-brand-primary" />
                                     </>
                                 )}
                                 <div className="border-t border-border-base pt-2.5 mt-2">
-                                    <TotalsRow label="Total Taxable" value={`₹${fmt(calc.taxableNet)}`} />
-                                    <TotalsRow label="Total GST" value={`₹${fmt(calc.taxTotal)}`} bold />
+                                    <TotalsRow label="Total Taxable" value={`Rs. ${fmt(calc.taxableNet)}`} />
+                                    <TotalsRow label="Total GST" value={`Rs. ${fmt(calc.taxTotal)}`} bold />
                                 </div>
                             </div>
                         )}
 
                         {calc.roundOff !== 0 && (
-                            <TotalsRow label="Round Off" value={`₹${fmt(calc.roundOff)}`} cls="text-text-tertiary text-xs" />
+                            <TotalsRow label="Round Off" value={`Rs. ${fmt(calc.roundOff)}`} cls="text-text-tertiary text-xs" />
                         )}
 
                         {/* Grand Total */}
                         <div className="border-t border-border-base pt-6 pb-2">
                             <div className="text-[10px] text-text-tertiary font-black uppercase tracking-widest mb-2 text-center">Grand Total</div>
-                            <div className="text-4xl font-black text-text-primary font-mono tracking-tighter text-center">₹{calc.grand.toLocaleString("en-IN")}</div>
+                            <div className="text-4xl font-black text-text-primary font-mono tracking-tighter text-center">Rs. {calc.grand.toLocaleString("en-IN")}</div>
                         </div>
 
                         <button type="submit" disabled={submitting}

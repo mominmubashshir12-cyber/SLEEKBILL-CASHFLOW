@@ -10,8 +10,7 @@
 
 const express = require('express');
 const router = express.Router();
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../db');
 
 // ── Auto-migration ────────────────────────────────────────────────────────────
 let tablesReady = false;
@@ -34,15 +33,21 @@ async function ensureTables() {
                     "totalTax"        REAL    NOT NULL DEFAULT 0,
                     "grandTotal"      REAL    NOT NULL DEFAULT 0,
                     "status"          TEXT    NOT NULL DEFAULT 'DRAFT',
-                    "convertedToInvoiceId" INTEGER,
                     "notes"           TEXT,
                     "terms"           TEXT,
+                    "firmId"          INTEGER DEFAULT 1,
                     "createdAt"       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     "updatedAt"       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     CONSTRAINT "CustomerQuote_clientId_fkey" FOREIGN KEY ("clientId") REFERENCES "Client" ("id")
                 );
             `);
             console.log('✅ CustomerQuote table created');
+        } else {
+            const cols = await prisma.$queryRaw`PRAGMA table_info(CustomerQuote);`;
+            if (!cols.find(c => c.name === 'firmId')) {
+                await prisma.$executeRawUnsafe(`ALTER TABLE "CustomerQuote" ADD COLUMN "firmId" INTEGER DEFAULT 1;`);
+                console.log('✅ Added firmId to CustomerQuote');
+            }
         }
 
         if (!names.includes('CustomerQuoteItem')) {
@@ -157,10 +162,10 @@ async function fetchQuoteById(id) {
     };
 }
 
-async function getNextQuoteNumber() {
-    const profile = await prisma.businessProfile.findUnique({ where: { id: 1 } });
-    const prefix = profile?.quotationPrefix || 'QT-';
-    const last = await prisma.$queryRaw`SELECT quoteNumber FROM CustomerQuote ORDER BY id DESC LIMIT 1`;
+async function getNextQuoteNumber(firmId = 1) {
+    const firm = await prisma.firm.findUnique({ where: { id: firmId } });
+    const prefix = firm?.quotationPrefix || 'QT-';
+    const last = await prisma.$queryRawUnsafe(`SELECT quoteNumber FROM CustomerQuote WHERE (firmId = ? OR firmId IS NULL) ORDER BY id DESC LIMIT 1`, firmId);
     let nextNum = 1;
     if (last.length) {
         const match = last[0].quoteNumber.match(/(\d+)$/);
@@ -173,7 +178,8 @@ async function getNextQuoteNumber() {
 router.get('/next-number', async (req, res) => {
     try {
         await ensureTables();
-        const nextNumber = await getNextQuoteNumber();
+        const firmId = parseInt(req.query.firmId || req.headers['x-firm-id'] || '1');
+        const nextNumber = await getNextQuoteNumber(firmId);
         res.json({ nextNumber });
     } catch (e) {
         res.json({ nextNumber: 'QT-0001' });
@@ -186,8 +192,9 @@ router.get('/', async (req, res) => {
         await ensureTables();
         const { status, search } = req.query;
 
-        let whereClause = '1=1';
-        const params = [];
+        const firmId = parseInt(req.query.firmId || req.headers['x-firm-id'] || '1');
+        let whereClause = '(q.firmId = ? OR q.firmId IS NULL)';
+        const params = [firmId];
 
         if (status) { whereClause += ' AND q.status = ?'; params.push(status); }
         if (search) {
@@ -244,14 +251,15 @@ router.post('/', async (req, res) => {
         if (!clientId) return res.status(400).json({ error: 'clientId is required' });
         if (!items?.length) return res.status(400).json({ error: 'At least one item is required' });
 
-        const num = quoteNumber || await getNextQuoteNumber();
+        const firmId = parseInt(req.body.firmId || req.headers['x-firm-id'] || '1');
+        const num = quoteNumber || await getNextQuoteNumber(firmId);
         const { processed, subtotal, totalTax, grandTotal } = calcItems(items, placeOfSupply);
 
         const now = new Date().toISOString();
         await prisma.$executeRawUnsafe(`
             INSERT INTO "CustomerQuote"
-              (quoteNumber, date, validUntil, clientId, placeOfSupply, subtotal, totalTax, grandTotal, status, notes, terms, createdAt, updatedAt)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?)
+              (quoteNumber, date, validUntil, clientId, placeOfSupply, subtotal, totalTax, grandTotal, status, notes, terms, firmId, createdAt, updatedAt)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?)
         `,
             num,
             date ? new Date(date).toISOString() : now,
@@ -261,6 +269,7 @@ router.post('/', async (req, res) => {
             subtotal, totalTax, grandTotal,
             notes || null,
             terms || null,
+            firmId,
             now, now
         );
 
@@ -322,10 +331,15 @@ router.post('/:id/convert', async (req, res) => {
 
         const { date, dueDate } = req.body;
 
-        // Get next invoice number
-        const profile = await prisma.businessProfile.findUnique({ where: { id: 1 } });
-        const invPrefix = profile?.invoicePrefix || 'INV-';
-        const lastInv = await prisma.invoice.findFirst({ orderBy: { id: 'desc' }, select: { invoiceNumber: true } });
+        // Get next invoice number for this firm
+        const firmId = quote.firmId || 1;
+        const firm = await prisma.firm.findUnique({ where: { id: firmId } });
+        const invPrefix = firm?.invoicePrefix || 'INV-';
+        const lastInv = await prisma.invoice.findFirst({
+            where: { OR: [{ firmId }, { firmId: null }] },
+            orderBy: { id: 'desc' },
+            select: { invoiceNumber: true }
+        });
         let nextInvNum = 1;
         if (lastInv) {
             const m = lastInv.invoiceNumber.match(/(\d+)$/);
@@ -343,6 +357,7 @@ router.post('/:id/convert', async (req, res) => {
 
         const invoice = await prisma.invoice.create({
             data: {
+                firmId,
                 invoiceNumber,
                 date: date ? new Date(date) : new Date(),
                 dueDate: dueDate ? new Date(dueDate) : null,

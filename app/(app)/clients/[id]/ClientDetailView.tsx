@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/hooks/useSafeRouter";
 import {
     ArrowLeft, Building2, User, Phone, Mail, MapPin,
     FileText, ShoppingCart, TrendingUp, IndianRupee,
@@ -89,7 +89,7 @@ const TYPE_BADGE: Record<string, string> = {
     BOTH: "bg-purple-500/10 text-purple-500 border border-purple-500/20",
 };
 
-const fmt = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+const fmt = (n: number) => `Rs. ${n.toLocaleString("en-IN")}`;
 const fmtDate = (d: string) => new Date(d).toLocaleDateString("en-GB");
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -370,8 +370,8 @@ export default function ClientDetailView({ id: idProp }: { id: string }) {
                                                 <tr className="bg-surface-highlight text-[10px] font-black tracking-widest text-text-tertiary uppercase border-y border-border-base">
                                                     <th className="text-left px-5 py-3">Date</th>
                                                     <th className="text-left px-5 py-3">Particulars</th>
-                                                    <th className="text-right px-5 py-3 text-rose-500">Debit (₹)</th>
-                                                    <th className="text-right px-5 py-3 text-emerald-500">Credit (₹)</th>
+                                                    <th className="text-right px-5 py-3 text-rose-500">Debit (Rs. )</th>
+                                                    <th className="text-right px-5 py-3 text-emerald-500">Credit (Rs. )</th>
                                                     <th className="text-right px-5 py-3 border-l border-border-base">Balance</th>
                                                 </tr>
                                             </thead>

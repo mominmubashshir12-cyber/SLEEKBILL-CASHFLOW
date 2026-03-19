@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from 'react';
-import { Activity, PieChart, ArrowLeftRight, FileText, Package } from 'lucide-react';
+import { Activity, PieChart, ArrowLeftRight, FileText, Package, Globe } from 'lucide-react';
+import { useFirm } from '@/contexts/FirmContext';
 import GeneralLedgerView from '@/components/reports/GeneralLedgerView';
 import PnLView from '@/components/reports/PnLView';
 import ArApView from '@/components/reports/ArApView';
@@ -12,6 +13,8 @@ type ReportMode = 'GL' | 'PNL' | 'ARAP' | 'LEDGER' | 'INVENTORY';
 
 export default function MasterReportsPage() {
     const [mode, setMode] = useState<ReportMode>('GL');
+    const { firms } = useFirm();
+    const [isGlobalView, setIsGlobalView] = useState(false);
 
     const TABS = [
         { id: 'GL', label: 'General Ledger', icon: Activity, desc: 'Live multi-channel transaction feed' },
@@ -30,14 +33,30 @@ export default function MasterReportsPage() {
             </div>
 
             <header className="relative z-10 space-y-8">
-                <div className="flex items-center gap-4">
-                    <div className="p-3 bg-gradient-to-br from-brand-primary/20 to-brand-secondary/20 rounded-2xl">
-                        <Activity className="w-6 h-6 text-brand-primary" />
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div className="flex items-center gap-4">
+                        <div className="p-3 bg-gradient-to-br from-brand-primary/20 to-brand-secondary/20 rounded-2xl">
+                            <Activity className="w-6 h-6 text-brand-primary" />
+                        </div>
+                        <div>
+                            <h1 className="text-4xl font-black text-text-primary tracking-tighter">BUSINESS INTELLIGENCE HUB</h1>
+                            <p className="text-text-secondary font-medium mt-1 uppercase text-[10px] tracking-[0.2em]">Cross-dimensional Financial Synthesis</p>
+                        </div>
                     </div>
-                    <div>
-                        <h1 className="text-4xl font-black text-text-primary tracking-tighter">BUSINESS INTELLIGENCE HUB</h1>
-                        <p className="text-text-secondary font-medium mt-1 uppercase text-[10px] tracking-[0.2em]">Cross-dimensional Financial Synthesis</p>
-                    </div>
+
+                    {/* Global View Toggle */}
+                    {firms.length > 1 && (
+                        <button
+                            onClick={() => setIsGlobalView(!isGlobalView)}
+                            className={`flex items-center gap-2 px-5 py-3 rounded-2xl font-black text-xs uppercase tracking-[0.2em] transition-all border ${isGlobalView
+                                ? 'bg-brand-primary text-white border-brand-primary/50 shadow-lg shadow-brand-primary/20'
+                                : 'bg-surface-highlight text-text-secondary border-border-base hover:bg-surface-hover hover:border-brand-primary/30'
+                                }`}
+                        >
+                            <Globe className="w-4 h-4" />
+                            Global View {isGlobalView ? 'On' : 'Off'}
+                        </button>
+                    )}
                 </div>
 
                 {/* Sub-navigation Tabs */}
@@ -69,10 +88,10 @@ export default function MasterReportsPage() {
 
             <main className="relative z-10 mt-8">
                 {mode === 'GL' && <GeneralLedgerView />}
-                {mode === 'PNL' && <PnLView />}
-                {mode === 'ARAP' && <ArApView />}
+                {mode === 'PNL' && <PnLView isGlobalView={isGlobalView} />}
+                {mode === 'ARAP' && <ArApView isGlobalView={isGlobalView} />}
                 {mode === 'LEDGER' && <ClientLedgerView />}
-                {mode === 'INVENTORY' && <InventoryValuationView />}
+                {mode === 'INVENTORY' && <InventoryValuationView isGlobalView={isGlobalView} />}
             </main>
         </div>
     );

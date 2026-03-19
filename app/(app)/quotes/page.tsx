@@ -1,10 +1,12 @@
 "use client";
+import { toast } from "sonner";
 
 import { useState, useEffect, useMemo } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/hooks/useSafeRouter";
+import { useFirm } from "@/contexts/FirmContext";
 import {
     Plus, Search, ClipboardList, CheckCircle2, Clock,
-    XCircle, RefreshCw, Send, FileText
+    XCircle, RefreshCw, Send, FileText, Trash2
 } from "lucide-react";
 
 const API = "http://localhost:3456/api";
@@ -55,21 +57,44 @@ function isExpired(q: Quote) {
 
 export default function QuotesPage() {
     const router = useRouter();
+    const { currentFirm, isFirmsLoading } = useFirm();
     const [quotes, setQuotes] = useState<Quote[]>([]);
     const [loading, setLoading] = useState(true);
     const [statusTab, setTab] = useState("ALL");
     const [search, setSearch] = useState("");
+    const [deletingId, setDeletingId] = useState<number | null>(null);
 
-    useEffect(() => { load(); }, []);
+    useEffect(() => {
+        if (currentFirm) {
+            load();
+        } else if (!isFirmsLoading) {
+            setLoading(false);
+        }
+    }, [currentFirm, isFirmsLoading]);
 
     async function load() {
         try {
             setLoading(true);
-            const res = await fetch(`${API}/quotes`);
+            const res = await fetch(`${API}/quotes?firmId=${currentFirm?.id}`);
             const data = await res.json();
             setQuotes(Array.isArray(data) ? data : []);
         } catch (e) { console.error(e); }
         finally { setLoading(false); }
+    }
+
+    async function handleDelete(id: number) {
+        if (!confirm("Are you sure you want to delete this quote?")) return;
+        setDeletingId(id);
+        try {
+            const res = await fetch(`${API}/quotes/${id}`, { method: 'DELETE' });
+            if (!res.ok) throw new Error("Failed to delete");
+            load();
+        } catch (e) {
+            console.error(e);
+            toast.error("Could not delete quote");
+        } finally {
+            setDeletingId(null);
+        }
     }
 
     const metrics = useMemo(() => {
@@ -199,6 +224,15 @@ export default function QuotesPage() {
                                                     → Invoice
                                                 </button>
                                             )}
+                                            {/* Delete */}
+                                            <button
+                                                onClick={(e) => { e.stopPropagation(); handleDelete(q.id); }}
+                                                disabled={deletingId === q.id}
+                                                className="p-2 hover:bg-rose-500/10 rounded-xl transition-colors text-rose-500 border border-transparent hover:border-rose-500/20 disabled:opacity-50"
+                                                title="Delete Quote"
+                                            >
+                                                <Trash2 className="w-4 h-4" />
+                                            </button>
                                         </div>
                                     </td>
                                 </tr>

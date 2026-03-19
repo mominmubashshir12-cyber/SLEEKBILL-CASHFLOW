@@ -159,8 +159,25 @@ pub fn run() {
       let db_url = format!("file:{}", db_path.to_string_lossy());
       writeln!(log_file, "Database URL: {}", db_url).ok();
       
+      // Define Prisma query engine path
+      let engine_path = resource_dir.join("query_engine-windows.dll.node");
+      let engine_path_str = engine_path.to_string_lossy().to_string();
+      writeln!(log_file, "Prisma Engine Path: {}", engine_path_str).ok();
+      
+      // Forcefully kill any existing sidecar to free port 3456
+      writeln!(log_file, "Killing any existing api-server.exe processes...").ok();
+      let _ = std::process::Command::new("taskkill")
+          .args(["/F", "/IM", "api-server.exe"])
+          .output();
+      let _ = std::process::Command::new("taskkill")
+          .args(["/F", "/IM", "api-server-x86_64-pc-windows-msvc.exe"])
+          .output();
+      let _ = std::process::Command::new("taskkill")
+          .args(["/F", "/IM", "api-server-v2-x86_64-pc-windows-msvc.exe"])
+          .output();
+          
       // Spawn API server sidecar
-      match app.shell().sidecar("api-server") {
+      match app.shell().sidecar("api-server-v2") {
         Ok(sidecar_cmd) => {
           writeln!(log_file, "Sidecar command created successfully").ok();
           
@@ -168,6 +185,8 @@ pub fn run() {
           let cmd = sidecar_cmd
             .args(&[server_script_str])
             .env("DATABASE_URL", &db_url)
+            .env("PRISMA_QUERY_ENGINE_LIBRARY", &engine_path_str)
+            .env("TAURI_PARENT_PID", std::process::id().to_string())
             .env("PORT", "3456");
 
           // Spawn the API server

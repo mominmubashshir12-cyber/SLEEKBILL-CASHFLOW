@@ -7,10 +7,10 @@ import PartiesManager from './PartiesManager';
 import SettingsBackup from './SettingsBackup';
 
 import ImportManager from './ImportManager';
-
-import Link from 'next/link';
+import { useRouter } from '@/hooks/useSafeRouter';
 
 export default function SettingsPage() {
+    const router = useRouter();
     const [showCategoriesModal, setShowCategoriesModal] = useState(false);
     const [showPartiesModal, setShowPartiesModal] = useState(false);
 
@@ -36,14 +36,15 @@ export default function SettingsPage() {
                             <p className="text-text-secondary text-sm mb-4">
                                 Manage your company details, tax info, prefixes, and bank details.
                             </p>
-                            <Link href="/settings/business"
+                            <button
+                                onClick={() => router.push('/settings/business')}
                                 className="inline-flex bg-blue-600 hover:bg-blue-700 text-white font-medium px-4 py-2 rounded-lg transition-all active:scale-95 items-center gap-2"
                             >
                                 Edit Profile
                                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                                 </svg>
-                            </Link>
+                            </button>
                         </div>
                     </div>
                 </div>

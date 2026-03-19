@@ -1,9 +1,10 @@
 "use client";
+import { toast } from "sonner";
 
 import { useRef } from "react";
 import { useAuth } from "@/app/context/AuthContext";
 import { useModal } from "@/app/context/ModalContext";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/hooks/useSafeRouter";
 import { submitTransaction } from "@/app/actions/formHelpers";
 
 export default function TransactionForm({
@@ -33,7 +34,7 @@ export default function TransactionForm({
 
             const details = [
                 `📅 Date: ${txDate}`,
-                `💰 Amount: ₹${tx.amount?.toLocaleString('en-IN')}`,
+                `💰 Amount: Rs. ${tx.amount?.toLocaleString('en-IN')}`,
                 `📊 Type: ${tx.type || 'N/A'} (${tx.direction || ''})`,
                 tx.category ? `🏷️ Category: ${tx.category}` : null,
                 tx.person ? `👤 Party: ${tx.person}` : null,
@@ -57,7 +58,7 @@ export default function TransactionForm({
                 // Re-submit with force=true to bypass duplicate check
                 const forceRes = await submitTransaction(formData, Number(user.id), true);
                 if (forceRes?.error) {
-                    showAlert(forceRes.error, { type: "error" });
+                    toast.error( forceRes.error);
                 } else {
                     location.reload();
                 }
@@ -66,7 +67,7 @@ export default function TransactionForm({
         }
 
         if (res?.error) {
-            showAlert(res.error, { type: "error" });
+            toast.error( res.error);
         } else {
             location.reload();
         }

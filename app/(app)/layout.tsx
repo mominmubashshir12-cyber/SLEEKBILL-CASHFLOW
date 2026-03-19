@@ -3,7 +3,6 @@
 import AuthGuard from "@/components/AuthGuard";
 import Sidebar from "@/components/Sidebar";
 import { RecoveryMigrationModal } from "@/components/RecoveryMigrationModal";
-import DynamicRouteHandler from "@/components/DynamicRouteHandler";
 import { useEffect } from "react";
 
 export default function ProtectedLayout({ children }: { children: React.ReactNode }) {
@@ -26,7 +25,7 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
                     <Sidebar />
                     <main className="flex-1 overflow-y-auto p-8 relative">
                         <RecoveryMigrationModal />
-                        <DynamicRouteHandler>{children}</DynamicRouteHandler>
+                        {children}
                     </main>
                 </div>
             </div>

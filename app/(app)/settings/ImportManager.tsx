@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { useState } from 'react';
 import Papa from 'papaparse';
 
@@ -56,11 +57,11 @@ export default function ImportManager() {
                 body: JSON.stringify({ transactions })
             });
             if (!res.ok) throw new Error('Import failed');
-            alert('Import Successful!');
+            toast( 'Import Successful!' );
             setStep('UPLOAD');
             setFile(null);
         } catch (e) {
-            alert('Error during import');
+            toast( 'Error during import' );
         } finally {
             setImporting(false);
         }

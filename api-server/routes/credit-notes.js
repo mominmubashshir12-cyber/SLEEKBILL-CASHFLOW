@@ -6,8 +6,7 @@
 
 const express = require('express');
 const router = express.Router();
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../db');
 
 let tablesReady = false;
 async function ensureTables() {
@@ -42,10 +41,10 @@ async function ensureTables() {
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-async function getNextCnNumber() {
-    const profile = await prisma.businessProfile.findUnique({ where: { id: 1 } });
-    const prefix = profile?.creditNotePrefix || 'CN-';
-    const last = await prisma.$queryRaw`SELECT creditNoteNumber FROM CreditNote ORDER BY id DESC LIMIT 1`;
+async function getNextCnNumber(firmId = 1) {
+    const firm = await prisma.firm.findUnique({ where: { id: firmId } });
+    const prefix = firm?.creditNotePrefix || 'CN-';
+    const last = await prisma.$queryRawUnsafe(`SELECT creditNoteNumber FROM CreditNote WHERE (firmId = ? OR firmId IS NULL) ORDER BY id DESC LIMIT 1`, firmId);
     let next = 1;
     if (last.length) { const m = last[0].creditNoteNumber.match(/(\d+)$/); if (m) next = parseInt(m[1]) + 1; }
     return `${prefix}${String(next).padStart(4, '0')}`;
@@ -72,7 +71,11 @@ async function fetchList(where = '1=1', args = []) {
 
 // ── GET /next-number ──────────────────────────────────────────────────────────
 router.get('/next-number', async (req, res) => {
-    try { await ensureTables(); res.json({ nextNumber: await getNextCnNumber() }); }
+    try {
+        await ensureTables();
+        const firmId = parseInt(req.query.firmId || req.headers['x-firm-id'] || '1');
+        res.json({ nextNumber: await getNextCnNumber(firmId) });
+    }
     catch (e) { res.json({ nextNumber: 'CN-0001' }); }
 });
 
@@ -81,7 +84,8 @@ router.get('/', async (req, res) => {
     try {
         await ensureTables();
         const { status, clientId, search } = req.query;
-        let where = '1=1'; const args = [];
+        const firmId = parseInt(req.query.firmId || req.headers['x-firm-id'] || '1');
+        let where = '(cn.firmId = ? OR cn.firmId IS NULL)'; const args = [firmId];
         if (status) { where += ' AND cn.status = ?'; args.push(status); }
         if (clientId) { where += ' AND cn.clientId = ?'; args.push(parseInt(clientId)); }
         if (search) {
@@ -113,13 +117,14 @@ router.post('/', async (req, res) => {
         if (!clientId) return res.status(400).json({ error: 'clientId is required' });
         if (!totalAmount) return res.status(400).json({ error: 'totalAmount is required' });
 
-        const num = creditNoteNumber || await getNextCnNumber();
+        const firmId = parseInt(req.body.firmId || req.headers['x-firm-id'] || '1');
+        const num = creditNoteNumber || await getNextCnNumber(firmId);
         const now = new Date().toISOString();
 
         await prisma.$executeRawUnsafe(`
             INSERT INTO "CreditNote"
-              (creditNoteNumber, date, clientId, invoiceId, reason, totalAmount, status, createdAt, updatedAt)
-            VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?)
+              (creditNoteNumber, date, clientId, invoiceId, reason, totalAmount, status, firmId, createdAt, updatedAt)
+            VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?)
         `,
             num,
             date ? new Date(date).toISOString() : now,
@@ -127,6 +132,7 @@ router.post('/', async (req, res) => {
             invoiceId ? parseInt(invoiceId) : null,
             reason || null,
             parseFloat(totalAmount),
+            firmId,
             now, now
         );
 

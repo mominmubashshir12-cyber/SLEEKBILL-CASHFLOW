@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import { toast } from "sonner";
 async function getLogoBase64(): Promise<string | null> {
     try {
         const res = await fetch("/horizon-logo.png");
@@ -88,8 +89,12 @@ interface Invoice {
 }
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
-const fmt = (n: number) =>
-    n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmt = (n: number) => {
+    // Safe numeric formatting for jsPDF (avoids Unicode glitches from toLocaleString)
+    const parts = n.toFixed(2).split(".");
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    return parts.join(".");
+};
 
 const fmtDate = (d: string) =>
     new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
@@ -133,229 +138,261 @@ function amountInWords(amount: number): string {
 // ─── PDF Generation ────────────────────────────────────────────────────────────
 async function generatePDF(invoice: Invoice) {
     const logoB64 = await getLogoBase64();
+    let biz: any = {};
+    try {
+        const r = await fetch(`${API}/business-profile`);
+        if (r.ok) biz = await r.json();
+    } catch { }
+
+    // Ensure we have a business name and GSTIN even if fetch fails
+    const bizName = biz.businessName || "HORIZON I.T. SOLUTIONS";
+    const bizGST = biz.gstin || "27BRTPM3917R1ZP";
+    const bizAddrStr = [biz.address, biz.city, biz.state].filter(Boolean).join(", ") || "Maharashtra, India";
+
     const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
     const W = doc.internal.pageSize.getWidth();
+    const H = doc.internal.pageSize.getHeight();
     const clientName = invoice.client?.companyName || invoice.client?.person?.name || "Client";
     const isInterState = (invoice.igstAmount || 0) > 0;
-    const badge = statusBadge(invoice.status, invoice.dueDate);
 
-    // ── Header band ──
-    doc.setFillColor(17, 24, 39);
-    doc.rect(0, 0, W, 38, "F");
+    // Colors for B&W-friendly printing
+    const navy: [number, number, number] = [17, 24, 39];      // Dark text
+    const darkGray: [number, number, number] = [55, 65, 81];   // Secondary text  
+    const medGray: [number, number, number] = [107, 114, 128]; // Tertiary text
+    const lightGray: [number, number, number] = [243, 244, 246]; // Table header bg
+    const borderGray: [number, number, number] = [209, 213, 219]; // Lines
 
-    // Logo (centered in header)
-    if (logoB64) try { doc.addImage(logoB64, "PNG", W / 2 - 14, 3, 28, 28); } catch {}
+    // ── Header (white background, navy text) ──
+    let y = 14;
 
-    doc.setTextColor(255, 255, 255);
+    // Logo if exists
+    if (logoB64) {
+        try { doc.addImage(logoB64, "PNG", 14, 6, 20, 20); } catch { }
+        // Move text if logo is present
+    }
+
+    // Company name
+    doc.setFontSize(16);
+    doc.setFont("helvetica", "bold");
+    doc.setTextColor(...navy);
+    doc.text(bizName.toUpperCase(), logoB64 ? 38 : 14, 14);
+
+    // Company details
+    doc.setFontSize(7.5);
+    doc.setFont("helvetica", "normal");
+    doc.setTextColor(...medGray);
+    doc.text(`${bizAddrStr}  |  GSTIN: ${bizGST}`, logoB64 ? 38 : 14, 20);
+
+    // "TAX INVOICE" title on the right
     doc.setFontSize(20);
     doc.setFont("helvetica", "bold");
-    doc.text("TAX INVOICE", 14, 16);
+    doc.setTextColor(...navy);
+    doc.text("TAX INVOICE", W - 14, 14, { align: "right" });
 
+    // Invoice meta (right side)
     doc.setFontSize(9);
     doc.setFont("helvetica", "normal");
-    doc.setTextColor(156, 163, 175);
-    doc.text("HORIZON CASH FLOW MANAGER", 14, 23);
-    doc.text("Maharashtra, India  |  GSTIN: Your-GSTIN-Here", 14, 29);
+    doc.setTextColor(...darkGray);
+    doc.text(`No: ${invoice.invoiceNumber}`, W - 14, 21, { align: "right" });
+    doc.text(`Date: ${fmtDate(invoice.date)}`, W - 14, 26, { align: "right" });
+    if (invoice.dueDate) doc.text(`Due: ${fmtDate(invoice.dueDate)}`, W - 14, 31, { align: "right" });
 
-    // Invoice number (right side of header)
-    doc.setTextColor(255, 255, 255);
-    doc.setFontSize(11);
-    doc.setFont("helvetica", "bold");
-    doc.text(invoice.invoiceNumber, W - 14, 16, { align: "right" });
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(8);
-    doc.setTextColor(156, 163, 175);
-    doc.text(`Date: ${fmtDate(invoice.date)}`, W - 14, 23, { align: "right" });
-    if (invoice.dueDate) doc.text(`Due: ${fmtDate(invoice.dueDate)}`, W - 14, 29, { align: "right" });
-    doc.text(`Status: ${badge.label}`, W - 14, 35, { align: "right" });
+    // Separator line
+    y = 36;
+    doc.setDrawColor(...borderGray);
+    doc.setLineWidth(0.4);
+    doc.line(14, y, W - 14, y);
 
-    // ── Billed To / Invoice Details ──
-    let y = 46;
-    doc.setTextColor(107, 114, 128);
-    doc.setFontSize(8);
+    // ── Billed To / Supply Details ──
+    y = 42;
+    doc.setFontSize(6.5);
     doc.setFont("helvetica", "bold");
+    doc.setTextColor(...medGray);
     doc.text("BILLED TO", 14, y);
-    doc.text("PLACE OF SUPPLY", W / 2, y);
+    doc.text("PLACE OF SUPPLY", W / 2 + 10, y);
 
-    y += 6;
-    doc.setTextColor(17, 24, 39);
-    doc.setFontSize(12);
+    y += 5;
+    doc.setFontSize(10);
     doc.setFont("helvetica", "bold");
-    doc.text(clientName, 14, y);
+    doc.setTextColor(...navy);
+    doc.text(clientName.toUpperCase(), 14, y);
+
     doc.setFontSize(9);
     doc.setFont("helvetica", "normal");
-    doc.setTextColor(55, 65, 81);
+    doc.setTextColor(...navy);
+    doc.text(invoice.placeOfSupply || "Maharashtra", W / 2 + 10, y);
+    doc.setFontSize(7);
+    doc.setTextColor(...medGray);
+    doc.text(isInterState ? "Inter-state (IGST)" : "Intra-state (CGST + SGST)", W / 2 + 10, y + 4);
 
-    let clientY = y + 6;
-    if (invoice.client?.gstin) { doc.text(`GSTIN: ${invoice.client.gstin}`, 14, clientY); clientY += 5; }
-    if (invoice.client?.pan) { doc.text(`PAN: ${invoice.client.pan}`, 14, clientY); clientY += 5; }
+    let clientY = y + 5;
+    doc.setFontSize(8);
+    doc.setFont("helvetica", "normal");
+    doc.setTextColor(...darkGray);
+    if (invoice.client?.gstin) { doc.text(`GSTIN: ${invoice.client.gstin}`, 14, clientY); clientY += 4; }
     if (invoice.client?.address) {
-        const addr = doc.splitTextToSize(invoice.client.address, 80);
-        doc.text(addr, 14, clientY); clientY += addr.length * 4.5;
+        const addr = doc.splitTextToSize(invoice.client.address, 85);
+        doc.text(addr, 14, clientY); clientY += addr.length * 4;
     }
     if (invoice.client?.city || invoice.client?.state) {
-        doc.text([invoice.client.city, invoice.client.state, invoice.client.pincode].filter(Boolean).join(", "), 14, clientY);
-        clientY += 5;
+        doc.text([invoice.client?.city, invoice.client?.state, invoice.client?.pincode].filter(Boolean).join(", "), 14, clientY);
+        clientY += 4;
     }
-    if (invoice.client?.phone) { doc.text(`Ph: ${invoice.client.phone}`, 14, clientY); }
+    if (invoice.client?.phone) { doc.text(`Ph: ${invoice.client.phone}`, 14, clientY); clientY += 4; }
 
-    doc.setFontSize(10);
-    doc.setTextColor(17, 24, 39);
-    doc.text(invoice.placeOfSupply || "Maharashtra", W / 2, y + 6);
-    doc.setFontSize(8);
-    doc.setTextColor(107, 114, 128);
-    doc.text(isInterState ? "Inter-state (IGST)" : "Intra-state (CGST + SGST)", W / 2, y + 12);
+    // ── Items Table ──
+    const tableStartY = Math.max(clientY + 6, 80);
 
-    // ── Items table ──
-    const tableStartY = Math.max(clientY + 8, 90);
-
-    const R = "Rs.";
-    const itemRows = (invoice.items || []).map(item => [
-        { content: item.description + (item.sku ? `\nSKU: ${item.sku}` : ""), styles: { cellWidth: 50 } },
+    const itemRows = (invoice.items || []).map((item, i) => [
+        { content: String(i + 1), styles: { halign: "center" as const } },
+        { content: item.description + (item.sku ? `\nSKU: ${item.sku}` : ""), styles: { fontStyle: "bold" as const } },
         item.hsnCode || "—",
-        `${item.quantity}\n${item.unit || "PCS"}`,
-        `${R}${fmt(item.rate)}`,
+        `${item.quantity} ${item.unit || "NOS"}`,
+        `Rs. ${fmt(item.rate)}`,
         item.discountPercent > 0 ? `${item.discountPercent}%` : "—",
-        `${item.gstRate}%`,
-        `${R}${fmt(item.taxableAmount)}`,
-        isInterState
-            ? `${R}${fmt(item.igstAmount)}`
-            : `${R}${fmt(item.cgstAmount)}\n${R}${fmt(item.sgstAmount)}`,
-        { content: `${R}${fmt(item.totalAmount)}`, styles: { fontStyle: "bold" as const } },
+        `Rs. ${fmt(item.taxableAmount)}`,
+        isInterState ? `Rs. ${fmt(item.igstAmount)}` : `Rs. ${fmt(item.cgstAmount)}\nRs. ${fmt(item.sgstAmount)}`,
+        { content: `Rs. ${fmt(item.totalAmount)}`, styles: { fontStyle: "bold" as const } },
     ]);
 
     autoTable(doc, {
         startY: tableStartY,
-        head: [[
-            "Description", "HSN", "Qty", "Rate", "Disc.", "GST%",
-            "Taxable", isInterState ? "IGST" : "CGST/SGST", "Total",
-        ]],
+        head: [["#", "Description", "HSN", "Qty", "Rate", "Disc.",
+            "Taxable", isInterState ? "IGST" : "CGST/SGST", "Total"]],
         body: itemRows,
         theme: "grid",
         headStyles: {
-            fillColor: [17, 24, 39],
-            textColor: [156, 163, 175],
-            fontSize: 7.5,
+            fillColor: lightGray,
+            textColor: navy,
+            fontSize: 7,
             fontStyle: "bold",
             halign: "center",
+            lineColor: borderGray,
+            lineWidth: 0.2,
         },
-        styles: { fontSize: 8, cellPadding: 2.5, valign: "middle" },
+        alternateRowStyles: {
+            fillColor: [252, 252, 252]
+        },
+        styles: {
+            fontSize: 7.5, cellPadding: 2, valign: "middle",
+            textColor: darkGray, lineColor: borderGray, lineWidth: 0.15,
+        },
         columnStyles: {
-            0: { cellWidth: 48 },
-            1: { halign: "center" },
+            0: { cellWidth: 7 },
+            1: { cellWidth: 44 },
             2: { halign: "center" },
-            3: { halign: "right" },
-            4: { halign: "center" },
+            3: { halign: "center" },
+            4: { halign: "right" },
             5: { halign: "center" },
             6: { halign: "right" },
             7: { halign: "right" },
-            8: { halign: "right", fontStyle: "bold" },
+            8: { halign: "right", fontStyle: "bold", textColor: navy },
         },
     });
 
     const afterTable = (doc as any).lastAutoTable.finalY + 6;
 
-    // ── Totals block (right-aligned) ──
-    const totalsX = W - 80;
+    // ── Totals (right-aligned, no dark backgrounds) ──
+    const totalsX = W - 78;
     let ty = afterTable;
 
-    function totalsRow(label: string, value: string, bold = false, color?: [number, number, number]) {
-        doc.setFontSize(bold ? 10 : 8.5);
+    function totalsRow(label: string, value: string, bold = false, textColor?: [number, number, number]) {
+        doc.setFontSize(bold ? 9 : 7.8);
         doc.setFont("helvetica", bold ? "bold" : "normal");
-        doc.setTextColor(...(color || (bold ? ([17, 24, 39] as [number, number, number]) : ([75, 85, 99] as [number, number, number]))));
+        const c = textColor || (bold ? navy : darkGray);
+        doc.setTextColor(...c);
         doc.text(label, totalsX, ty);
         doc.text(value, W - 14, ty, { align: "right" });
-        ty += bold ? 7 : 5.5;
+        ty += bold ? 6.5 : 5;
     }
 
-    doc.setDrawColor(229, 231, 235);
-    doc.line(totalsX - 2, ty - 2, W - 12, ty - 2);
+    // Separator above Subtotal
+    doc.setDrawColor(...borderGray);
+    doc.setLineWidth(0.2);
+    doc.line(totalsX - 2, ty - 5, W - 12, ty - 5);
 
-    totalsRow("Subtotal:", `${R}${fmt(invoice.subtotal)}`);
-    if (invoice.discountAmount > 0) totalsRow("Discount:", `-${R}${fmt(invoice.discountAmount)}`, false, [16, 185, 129]);
-    totalsRow("Taxable Amount:", `${R}${fmt(invoice.taxableAmount)}`);
-
+    totalsRow("Subtotal Value", `Rs. ${fmt(invoice.subtotal)}`);
+    if (invoice.discountAmount > 0) totalsRow("Discount (-) ", `Rs. ${fmt(invoice.discountAmount)}`);
+    totalsRow("Total Taxable Value", `Rs. ${fmt(invoice.taxableAmount)}`);
     if (isInterState) {
-        totalsRow(`IGST:`, `${R}${fmt(invoice.igstAmount)}`);
+        totalsRow("Integrated Tax (IGST)", `Rs. ${fmt(invoice.igstAmount)}`);
     } else {
-        if (invoice.cgstAmount > 0) totalsRow("CGST:", `${R}${fmt(invoice.cgstAmount)}`);
-        if (invoice.sgstAmount > 0) totalsRow("SGST:", `${R}${fmt(invoice.sgstAmount)}`);
+        if (invoice.cgstAmount > 0) totalsRow("Central Tax (CGST)", `Rs. ${fmt(invoice.cgstAmount)}`);
+        if (invoice.sgstAmount > 0) totalsRow("State Tax (SGST)", `Rs. ${fmt(invoice.sgstAmount)}`);
     }
-    totalsRow("Total Tax:", `${R}${fmt(invoice.totalTax)}`);
-    if (invoice.roundOff && invoice.roundOff !== 0) totalsRow("Round Off:", `${R}${fmt(invoice.roundOff)}`);
+    totalsRow("Total Tax Amount", `Rs. ${fmt(invoice.totalTax)}`);
+    if (invoice.roundOff !== 0) totalsRow("Round Off", `Rs. ${fmt(invoice.roundOff)}`);
 
+    // Grand Total — simple bold line, NO dark rectangle
     ty += 2;
-    doc.setFillColor(17, 24, 39);
-    doc.rect(totalsX - 4, ty - 5, W - totalsX - 8, 11, "F");
-    doc.setTextColor(255, 255, 255);
+    doc.setDrawColor(...navy);
+    doc.setLineWidth(0.6);
+    doc.line(totalsX - 2, ty - 4, W - 12, ty - 4);
     doc.setFontSize(11);
     doc.setFont("helvetica", "bold");
-    doc.text("GRAND TOTAL:", totalsX, ty + 2);
-    doc.text(`${R}${fmt(invoice.grandTotal)}`, W - 14, ty + 2, { align: "right" });
-    ty += 14;
+    doc.setTextColor(...navy);
+    doc.text("GRAND TOTAL:", totalsX, ty + 1);
+    doc.text(`Rs. ${fmt(invoice.grandTotal)}`, W - 14, ty + 1, { align: "right" });
+    ty += 10;
 
     // Amount in words
-    doc.setFontSize(8);
+    doc.setFontSize(7.5);
     doc.setFont("helvetica", "italic");
-    doc.setTextColor(107, 114, 128);
+    doc.setTextColor(...medGray);
     doc.text(`Amount in Words: ${amountInWords(invoice.grandTotal)}`, 14, ty);
-    ty += 8;
+    ty += 6;
 
-    // ── Payment status ──
+    // Payment status
     if (invoice.amountPaid > 0) {
-        doc.setFontSize(8);
-        doc.setFont("helvetica", "normal");
-        doc.setTextColor(16, 185, 129);
-        doc.text(`Amount Received: ${R}${fmt(invoice.amountPaid)}`, 14, ty);
+        doc.setFontSize(7.5);
+        doc.setFont("helvetica", "bold");
+        doc.setTextColor(...navy);
+        doc.text(`PAID: Rs. ${fmt(invoice.amountPaid)}`, 14, ty);
         if (invoice.balanceDue > 0) {
-            doc.setTextColor(245, 158, 11);
-            doc.text(`Balance Due: ${R}${fmt(invoice.balanceDue)}`, 80, ty);
+            doc.setTextColor(220, 38, 38);
+            doc.text(`UNPAID BALANCE: Rs. ${fmt(invoice.balanceDue)}`, 60, ty);
         }
-        ty += 7;
+        ty += 6;
     }
 
-    // ── Notes & Terms ──
+    // Notes & Terms
     if (invoice.notes || invoice.terms) {
-        doc.setDrawColor(229, 231, 235);
+        doc.setDrawColor(...borderGray);
+        doc.setLineWidth(0.2);
         doc.line(14, ty, W - 14, ty);
         ty += 5;
-
         if (invoice.notes) {
-            doc.setFontSize(8);
+            doc.setFontSize(6.5);
             doc.setFont("helvetica", "bold");
-            doc.setTextColor(107, 114, 128);
-            doc.text("NOTES:", 14, ty);
-            ty += 4;
+            doc.setTextColor(...medGray);
+            doc.text("NOTES", 14, ty); ty += 4;
             doc.setFont("helvetica", "normal");
-            doc.setTextColor(55, 65, 81);
-            const notesLines = doc.splitTextToSize(invoice.notes, W - 28);
-            doc.text(notesLines, 14, ty);
-            ty += notesLines.length * 4.5 + 3;
-        }
-
-        if (invoice.terms) {
-            doc.setFontSize(8);
-            doc.setFont("helvetica", "bold");
-            doc.setTextColor(107, 114, 128);
-            doc.text("TERMS & CONDITIONS:", 14, ty);
-            ty += 4;
-            doc.setFont("helvetica", "normal");
-            doc.setTextColor(55, 65, 81);
-            const termsLines = doc.splitTextToSize(invoice.terms, W - 28);
-            doc.text(termsLines, 14, ty);
+            doc.setTextColor(...darkGray);
+            const n = doc.splitTextToSize(invoice.notes, W - 100);
+            doc.text(n, 14, ty); ty += n.length * 3.8 + 2;
         }
     }
 
-    // ── Footer ──
-    const pageH = doc.internal.pageSize.getHeight();
-    doc.setFillColor(17, 24, 39);
-    doc.rect(0, pageH - 12, W, 12, "F");
-    doc.setTextColor(107, 114, 128);
+    // Signature Area    // Signature box
+    const sigX = W - 62;
+    const sigY = Math.max(ty + 25, afterTable + (invoice.notes ? 15 : 20));
     doc.setFontSize(7);
     doc.setFont("helvetica", "normal");
-    doc.text("This is a computer-generated invoice.", W / 2, pageH - 5, { align: "center" });
+    doc.setTextColor(...medGray);
+    doc.text("For " + bizName.toUpperCase(), sigX, sigY);
+    doc.setDrawColor(...borderGray);
+    doc.line(sigX, sigY + 15, W - 14, sigY + 15);
+    doc.text("Authorised Signatory", sigX, sigY + 19);
 
-    doc.save(`Invoice_${invoice.invoiceNumber}.pdf`);
+    // Footer — simple text, no dark band
+    const pageH = doc.internal.pageSize.getHeight();
+    doc.setTextColor(...medGray);
+    doc.setFontSize(6.5);
+    doc.setFont("helvetica", "normal");
+    doc.text("This is a computer-generated document and does not require a physical signature.", W / 2, pageH - 10, { align: "center" });
+
+    doc.save(`Invoice_.pdf`);
+    toast.success("Invoice PDF Downloaded Successfully");
 }
 
 // ─── Main Component ─────────────────────────────────────────────────────────────
@@ -408,7 +445,7 @@ export default function InvoiceDetailView({ id: idProp }: { id: string }) {
             setPayRef(""); setPayNote("");
             await load();
         } catch (e: any) {
-            alert(e.message);
+            toast.error(e.message);
         } finally {
             setSaving(false);
         }
@@ -549,20 +586,20 @@ export default function InvoiceDetailView({ id: idProp }: { id: string }) {
                                             </td>
                                             <td className="px-4 py-4 text-center text-text-secondary font-mono font-bold text-xs">{item.hsnCode || "—"}</td>
                                             <td className="px-4 py-4 text-right text-text-primary font-mono font-bold">{item.quantity} <span className="text-text-tertiary text-xs ml-1">{item.unit}</span></td>
-                                            <td className="px-4 py-4 text-right text-text-primary font-mono font-medium">₹{fmt(item.rate)}</td>
+                                            <td className="px-4 py-4 text-right text-text-primary font-mono font-medium">Rs. {fmt(item.rate)}</td>
                                             <td className="px-4 py-4 text-right text-text-secondary font-medium">{item.discountPercent || 0}%</td>
                                             <td className="px-4 py-4 text-center">
                                                 <span className="px-2 py-1 bg-surface-highlight border border-border-base rounded-md text-xs font-bold text-text-secondary tracking-widest">{item.gstRate}%</span>
                                             </td>
-                                            <td className="px-4 py-4 text-right text-text-secondary font-mono font-medium">₹{fmt(item.taxableAmount)}</td>
+                                            <td className="px-4 py-4 text-right text-text-secondary font-mono font-medium">Rs. {fmt(item.taxableAmount)}</td>
                                             {isInterState
-                                                ? <td className="px-4 py-4 text-right text-purple-500 font-mono font-bold">₹{fmt(item.igstAmount)}</td>
+                                                ? <td className="px-4 py-4 text-right text-purple-500 font-mono font-bold">Rs. {fmt(item.igstAmount)}</td>
                                                 : <>
-                                                    <td className="px-4 py-4 text-right text-brand-primary font-mono font-bold">₹{fmt(item.cgstAmount)}</td>
-                                                    <td className="px-4 py-4 text-right text-brand-primary font-mono font-bold">₹{fmt(item.sgstAmount)}</td>
+                                                    <td className="px-4 py-4 text-right text-brand-primary font-mono font-bold">Rs. {fmt(item.cgstAmount)}</td>
+                                                    <td className="px-4 py-4 text-right text-brand-primary font-mono font-bold">Rs. {fmt(item.sgstAmount)}</td>
                                                 </>
                                             }
-                                            <td className="px-5 py-4 text-right text-text-primary font-mono font-black text-sm">₹{fmt(item.totalAmount)}</td>
+                                            <td className="px-5 py-4 text-right text-text-primary font-mono font-black text-sm">Rs. {fmt(item.totalAmount)}</td>
                                         </tr>
                                     ))}
                                 </tbody>
@@ -595,16 +632,16 @@ export default function InvoiceDetailView({ id: idProp }: { id: string }) {
                                                 <td className="px-5 py-4">
                                                     <span className="px-3 py-1.5 bg-surface-highlight border border-border-base rounded-md text-xs font-bold text-text-secondary tracking-widest">{rate}%</span>
                                                 </td>
-                                                <td className="px-5 py-4 text-right text-text-secondary font-mono font-bold">₹{fmt(vals.taxable)}</td>
+                                                <td className="px-5 py-4 text-right text-text-secondary font-mono font-bold">Rs. {fmt(vals.taxable)}</td>
                                                 {isInterState
-                                                    ? <td className="px-5 py-4 text-right text-purple-500 font-mono font-black">₹{fmt(vals.igst)}</td>
+                                                    ? <td className="px-5 py-4 text-right text-purple-500 font-mono font-black">Rs. {fmt(vals.igst)}</td>
                                                     : <>
-                                                        <td className="px-5 py-4 text-right text-brand-primary font-mono font-black">₹{fmt(vals.cgst)}</td>
-                                                        <td className="px-5 py-4 text-right text-brand-primary font-mono font-black">₹{fmt(vals.sgst)}</td>
+                                                        <td className="px-5 py-4 text-right text-brand-primary font-mono font-black">Rs. {fmt(vals.cgst)}</td>
+                                                        <td className="px-5 py-4 text-right text-brand-primary font-mono font-black">Rs. {fmt(vals.sgst)}</td>
                                                     </>
                                                 }
                                                 <td className="px-5 py-4 text-right text-text-primary font-mono font-black text-sm">
-                                                    ₹{fmt(isInterState ? vals.igst : vals.cgst + vals.sgst)}
+                                                    Rs. {fmt(isInterState ? vals.igst : vals.cgst + vals.sgst)}
                                                 </td>
                                             </tr>
                                         ))}
@@ -618,28 +655,28 @@ export default function InvoiceDetailView({ id: idProp }: { id: string }) {
                     <div className="bg-surface rounded-3xl border border-border-base p-8 shadow-sm">
                         <div className="flex justify-end">
                             <div className="w-full max-w-sm space-y-3.5 text-sm">
-                                <TRow label="Subtotal" value={`₹${fmt(invoice.subtotal)}`} />
-                                {invoice.discountAmount > 0 && <TRow label="Discount Applied" value={`-₹${fmt(invoice.discountAmount)}`} cls="text-emerald-500" />}
+                                <TRow label="Subtotal" value={`Rs. ${fmt(invoice.subtotal)}`} />
+                                {invoice.discountAmount > 0 && <TRow label="Discount Applied" value={`-Rs. ${fmt(invoice.discountAmount)}`} cls="text-emerald-500" />}
                                 <div className="border-t border-border-base pt-3">
-                                    <TRow label="Taxable Amount" value={`₹${fmt(invoice.taxableAmount)}`} bold />
+                                    <TRow label="Taxable Amount" value={`Rs. ${fmt(invoice.taxableAmount)}`} bold />
                                 </div>
                                 <div className="bg-surface-highlight p-5 rounded-2xl border border-border-base space-y-2 mt-3 mb-3">
                                     {isInterState
-                                        ? <TRow label="IGST Total" value={`₹${fmt(invoice.igstAmount)}`} cls="text-purple-500" />
+                                        ? <TRow label="IGST Total" value={`Rs. ${fmt(invoice.igstAmount)}`} cls="text-purple-500" />
                                         : <>
-                                            <TRow label="CGST Total" value={`₹${fmt(invoice.cgstAmount)}`} cls="text-brand-primary" />
-                                            <TRow label="SGST Total" value={`₹${fmt(invoice.sgstAmount)}`} cls="text-brand-primary" />
+                                            <TRow label="CGST Total" value={`Rs. ${fmt(invoice.cgstAmount)}`} cls="text-brand-primary" />
+                                            <TRow label="SGST Total" value={`Rs. ${fmt(invoice.sgstAmount)}`} cls="text-brand-primary" />
                                         </>
                                     }
                                     <div className="border-t border-border-base pt-2 mt-2">
-                                        <TRow label="Total Tax Amount" value={`₹${fmt(invoice.totalTax)}`} bold />
+                                        <TRow label="Total Tax Amount" value={`Rs. ${fmt(invoice.totalTax)}`} bold />
                                     </div>
                                 </div>
-                                {invoice.roundOff !== 0 && <TRow label="Round Off" value={`₹${fmt(invoice.roundOff)}`} cls="text-text-tertiary text-xs" />}
+                                {invoice.roundOff !== 0 && <TRow label="Round Off" value={`Rs. ${fmt(invoice.roundOff)}`} cls="text-text-tertiary text-xs" />}
                                 <div className="border-t border-border-base pt-5 mt-2">
                                     <div className="flex justify-between items-center mb-1">
                                         <span className="text-text-tertiary font-black tracking-widest text-[10px] uppercase">Grand Total</span>
-                                        <span className="text-text-primary font-black text-3xl font-mono tracking-tighter">₹{fmt(invoice.grandTotal)}</span>
+                                        <span className="text-text-primary font-black text-3xl font-mono tracking-tighter">Rs. {fmt(invoice.grandTotal)}</span>
                                     </div>
                                     <p className="text-[10px] text-text-tertiary text-right tracking-wide uppercase font-bold mt-2 pb-1">{amountInWords(invoice.grandTotal)}</p>
                                 </div>
@@ -675,16 +712,16 @@ export default function InvoiceDetailView({ id: idProp }: { id: string }) {
                         <div className="space-y-5 mb-6">
                             <div>
                                 <p className="text-xs font-bold tracking-widest text-text-tertiary uppercase mb-1">Total Invoiced</p>
-                                <p className="text-2xl font-black text-text-primary font-mono tracking-tighter">₹{fmt(invoice.grandTotal)}</p>
+                                <p className="text-2xl font-black text-text-primary font-mono tracking-tighter">Rs. {fmt(invoice.grandTotal)}</p>
                             </div>
                             <div>
                                 <p className="text-xs font-bold tracking-widest text-text-tertiary uppercase mb-1">Amount Paid</p>
-                                <p className="text-2xl font-black text-emerald-500 font-mono tracking-tighter">₹{fmt(invoice.amountPaid)}</p>
+                                <p className="text-2xl font-black text-emerald-500 font-mono tracking-tighter">Rs. {fmt(invoice.amountPaid)}</p>
                             </div>
                             {invoice.balanceDue > 0 && (
                                 <div className="bg-rose-500/5 rounded-xl border border-rose-500/10 p-4 mt-2">
                                     <p className="text-[10px] font-black tracking-widest text-rose-500/70 uppercase mb-1 text-right">Balance Due</p>
-                                    <p className="text-3xl font-black text-rose-500 font-mono tracking-tighter text-right">₹{fmt(invoice.balanceDue)}</p>
+                                    <p className="text-3xl font-black text-rose-500 font-mono tracking-tighter text-right">Rs. {fmt(invoice.balanceDue)}</p>
                                 </div>
                             )}
                         </div>
@@ -724,7 +761,7 @@ export default function InvoiceDetailView({ id: idProp }: { id: string }) {
                                         </div>
                                         <div className="flex-1 min-w-0">
                                             <div className="flex items-center justify-between gap-2">
-                                                <span className="font-mono font-black text-text-primary text-base tracking-tight">₹{fmt(p.amount)}</span>
+                                                <span className="font-mono font-black text-text-primary text-base tracking-tight">Rs. {fmt(p.amount)}</span>
                                                 <div className="flex items-center gap-1.5 text-[10px] font-bold tracking-widest text-text-tertiary uppercase bg-surface px-2 py-0.5 rounded border border-border-base">
                                                     <Clock className="w-3 h-3 text-text-secondary" />
                                                     {fmtDate(p.date)}
@@ -761,7 +798,7 @@ export default function InvoiceDetailView({ id: idProp }: { id: string }) {
                         <form onSubmit={handlePayment} className="space-y-6">
                             {/* Amount */}
                             <div>
-                                <label className="block text-[10px] font-black tracking-widest text-text-tertiary uppercase mb-2 pl-1">Amount (₹) *</label>
+                                <label className="block text-[10px] font-black tracking-widest text-text-tertiary uppercase mb-2 pl-1">Amount (Rs. ) *</label>
                                 <div className="relative">
                                     <input
                                         type="number" required min="0.01" step="0.01" max={invoice.balanceDue}
@@ -773,7 +810,7 @@ export default function InvoiceDetailView({ id: idProp }: { id: string }) {
                                 <div className="flex justify-end mt-2">
                                     <span className="text-[10px] font-bold tracking-widest text-text-tertiary uppercase bg-surface-highlight px-2 py-1 rounded border border-border-base inline-flex items-center gap-1.5">
                                         <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
-                                        Balance: ₹{fmt(invoice.balanceDue)}
+                                        Balance: Rs. {fmt(invoice.balanceDue)}
                                     </span>
                                 </div>
                             </div>

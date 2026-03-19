@@ -5,18 +5,17 @@
 
 const express = require('express');
 const router = express.Router();
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../db');
 
 // ── GET /api/reports/gstr1 (Sales) ───────────────────────────────────────────
 router.get('/gstr1', async (req, res) => {
     try {
         const { startDate, endDate } = req.query;
-        let whereClause = '';
-        const params = [];
+        let whereClause = 'WHERE (i.firmId = ? OR i.firmId IS NULL)';
+        const firmId = parseInt(req.query.firmId || req.headers['x-firm-id'] || '1');
+        const params = [firmId];
 
         if (startDate || endDate) {
-            whereClause = 'WHERE 1=1';
             if (startDate) {
                 whereClause += ' AND date >= ?';
                 params.push(new Date(startDate).toISOString());
@@ -30,8 +29,8 @@ router.get('/gstr1', async (req, res) => {
         }
 
         // Exclude cancelled invoices
-        if (whereClause) whereClause += " AND status != 'CANCELLED'";
-        else whereClause = "WHERE status != 'CANCELLED'";
+        if (whereClause) whereClause += " AND i.status != 'CANCELLED'";
+        else whereClause = "WHERE i.status != 'CANCELLED'";
 
         // Fetch invoices with client info
         const invoices = await prisma.$queryRawUnsafe(`
@@ -83,11 +82,11 @@ router.get('/gstr1', async (req, res) => {
 router.get('/gstr3b', async (req, res) => {
     try {
         const { startDate, endDate } = req.query;
-        let whereClause = '';
-        const params = [];
+        const firmId = parseInt(req.query.firmId || req.headers['x-firm-id'] || '1');
+        let whereClause = 'WHERE (pb.firmId = ? OR pb.firmId IS NULL)';
+        const params = [firmId];
 
         if (startDate || endDate) {
-            whereClause = 'WHERE 1=1';
             if (startDate) {
                 whereClause += ' AND date >= ?';
                 params.push(new Date(startDate).toISOString());
@@ -149,8 +148,9 @@ router.get('/hsn-summary', async (req, res) => {
     try {
         const { startDate, endDate } = req.query;
         // Need to query InvoiceItems joined with Invoice & Product
-        let dateWhere = '';
-        const params = [];
+        const firmId = parseInt(req.query.firmId || req.headers['x-firm-id'] || '1');
+        let dateWhere = 'AND (i.firmId = ? OR i.firmId IS NULL)';
+        const params = [firmId];
 
         if (startDate || endDate) {
             if (startDate) {
@@ -218,7 +218,7 @@ router.get('/outstanding', async (req, res) => {
                 SUM(CASE WHEN i.status = 'OVERDUE' OR (i.dueDate IS NOT NULL AND i.dueDate < CURRENT_TIMESTAMP AND i.balanceDue > 0) THEN i.balanceDue ELSE 0 END) as overdueAmount
             FROM Client c
             JOIN Invoice i ON c.id = i.clientId
-            WHERE i.status != 'CANCELLED'
+            WHERE i.status != 'CANCELLED' AND i.firmId = ${parseInt(req.query.firmId || req.headers['x-firm-id'] || '1')}
             GROUP BY c.id
             HAVING SUM(i.balanceDue) > 0
             ORDER BY outstandingBalance DESC
@@ -243,10 +243,17 @@ router.get('/outstanding', async (req, res) => {
 router.get('/pnl', async (req, res) => {
     try {
         const { startDate, endDate } = req.query;
-        let whereInvoices = "WHERE status != 'CANCELLED'";
-        let whereBills = "WHERE status != 'CANCELLED'";
-        let whereIn = "WHERE t.direction = 'IN'";
-        let whereOut = "WHERE t.direction = 'OUT'";
+        const reqFirmId = req.query.firmId || req.headers['x-firm-id'];
+        const isAllFirms = reqFirmId === 'ALL';
+        const firmId = isAllFirms ? null : parseInt(reqFirmId || '1');
+
+        const firmFilterTrx = isAllFirms ? '' : `AND (trx.firmId = ${firmId} OR trx.firmId IS NULL)`;
+        const firmFilterInv = isAllFirms ? '' : `AND (firmId = ${firmId} OR firmId IS NULL)`;
+
+        let whereInvoices = `WHERE status != 'CANCELLED' ${firmFilterInv}`;
+        let whereBills = `WHERE status != 'CANCELLED' ${firmFilterInv}`;
+        let whereIn = `WHERE t.direction = 'IN' ${firmFilterTrx}`;
+        let whereOut = `WHERE t.direction = 'OUT' ${firmFilterTrx}`;
         const params = [];
 
         if (startDate || endDate) {
@@ -284,6 +291,35 @@ router.get('/pnl', async (req, res) => {
             JOIN "TxType" t ON trx.txTypeId = t.id ${whereOut}
         `, ...params);
 
+        let byFirm = [];
+        if (isAllFirms) {
+            const salesAccrualGrouped = await prisma.$queryRawUnsafe(`SELECT firmId, SUM(taxableAmount) as sum FROM Invoice ${whereInvoices} GROUP BY firmId`, ...params);
+            const purchasesAccrualGrouped = await prisma.$queryRawUnsafe(`SELECT firmId, SUM(taxableAmount) as sum FROM PurchaseBill ${whereBills} GROUP BY firmId`, ...params);
+
+            const incomeCashGrouped = await prisma.$queryRawUnsafe(`
+                SELECT trx.firmId, SUM(trx.amount) as sum FROM "Transaction" trx 
+                JOIN "TxType" t ON trx.txTypeId = t.id ${whereIn} GROUP BY trx.firmId
+            `, ...params);
+            const expenseCashGrouped = await prisma.$queryRawUnsafe(`
+                SELECT trx.firmId, SUM(trx.amount) as sum FROM "Transaction" trx 
+                JOIN "TxType" t ON trx.txTypeId = t.id ${whereOut} GROUP BY trx.firmId
+            `, ...params);
+
+            const firms = await prisma.firm.findMany({ where: { isActive: true } });
+
+            byFirm = firms.map(f => {
+                const sAcc = salesAccrualGrouped.find(x => x.firmId === f.id)?.sum || 0;
+                const pAcc = purchasesAccrualGrouped.find(x => x.firmId === f.id)?.sum || 0;
+                const iCash = incomeCashGrouped.find(x => x.firmId === f.id)?.sum || 0;
+                const eCash = expenseCashGrouped.find(x => x.firmId === f.id)?.sum || 0;
+                return {
+                    firm: { id: f.id, name: f.name, code: f.code },
+                    accrual: { income: sAcc, expense: pAcc, profit: sAcc - pAcc },
+                    cash: { income: iCash, expense: eCash, profit: iCash - eCash }
+                };
+            });
+        }
+
         res.json({
             accrual: {
                 income: salesAccrual[0]?.sum || 0,
@@ -294,7 +330,8 @@ router.get('/pnl', async (req, res) => {
                 income: incomeCash[0]?.sum || 0,
                 expense: expenseCash[0]?.sum || 0,
                 profit: (incomeCash[0]?.sum || 0) - (expenseCash[0]?.sum || 0)
-            }
+            },
+            byFirm
         });
     } catch (e) {
         console.error('PNL error:', e);
@@ -305,46 +342,63 @@ router.get('/pnl', async (req, res) => {
 // ── GET /api/reports/ar-ap ────────────────────────────────────────────────
 router.get('/ar-ap', async (req, res) => {
     try {
+        const reqFirmId = req.query.firmId || req.headers['x-firm-id'];
+        const isAllFirms = reqFirmId === 'ALL';
+        const firmId = isAllFirms ? null : parseInt(reqFirmId || '1');
+
+        const firmFilterInv = isAllFirms ? '' : `AND (i.firmId = ${firmId} OR i.firmId IS NULL)`;
+        const firmFilterPb = isAllFirms ? '' : `AND (pb.firmId = ${firmId} OR pb.firmId IS NULL)`;
+        const joinFirm = isAllFirms ? 'JOIN Firm f ON i.firmId = f.id' : '';
+        const joinFirmPb = isAllFirms ? 'JOIN Firm f ON pb.firmId = f.id' : '';
+        const selectFirm = isAllFirms ? ', f.id as firmId, f.name as firmName, f.code as firmCode' : '';
+        const groupByFirm = isAllFirms ? ', f.id, f.name, f.code' : '';
+
         // Receivables (AR)
-        const ar = await prisma.$queryRaw`
+        const ar = await prisma.$queryRawUnsafe(`
             SELECT 
                 c.id, c.companyName, p.name as personName,
                 SUM(i.grandTotal) as totalInvoiced,
                 SUM(i.balanceDue) as outstanding,
-                SUM(CASE WHEN i.status = 'OVERDUE' THEN i.balanceDue ELSE 0 END) as overdue
+                SUM(CASE WHEN i.status = 'OVERDUE' OR (i.dueDate IS NOT NULL AND i.dueDate < CURRENT_TIMESTAMP AND i.balanceDue > 0) THEN i.balanceDue ELSE 0 END) as overdue
+                ${selectFirm}
             FROM Client c
             JOIN Invoice i ON c.id = i.clientId
+            ${joinFirm}
             LEFT JOIN Person p ON c.personId = p.id
-            WHERE i.status != 'CANCELLED' AND i.balanceDue > 0
-            GROUP BY c.id ORDER BY outstanding DESC
-        `;
+            WHERE i.status != 'CANCELLED' AND i.balanceDue > 0 ${firmFilterInv}
+            GROUP BY c.id ${groupByFirm} ORDER BY outstanding DESC
+        `);
 
         // Payables (AP)
-        const ap = await prisma.$queryRaw`
+        const ap = await prisma.$queryRawUnsafe(`
             SELECT 
                 c.id, c.companyName, p.name as personName,
                 SUM(pb.grandTotal) as totalBilled,
                 SUM(pb.balanceDue) as outstanding,
-                SUM(CASE WHEN pb.status = 'OVERDUE' THEN pb.balanceDue ELSE 0 END) as overdue
+                SUM(CASE WHEN pb.status = 'OVERDUE' OR (pb.dueDate IS NOT NULL AND pb.dueDate < CURRENT_TIMESTAMP AND pb.balanceDue > 0) THEN pb.balanceDue ELSE 0 END) as overdue
+                ${selectFirm}
             FROM Client c
             JOIN PurchaseBill pb ON c.id = pb.clientId
+            ${joinFirmPb}
             LEFT JOIN Person p ON c.personId = p.id
-            WHERE pb.status != 'CANCELLED' AND pb.balanceDue > 0
-            GROUP BY c.id ORDER BY outstanding DESC
-        `;
+            WHERE pb.status != 'CANCELLED' AND pb.balanceDue > 0 ${firmFilterPb}
+            GROUP BY c.id ${groupByFirm} ORDER BY outstanding DESC
+        `);
 
         res.json({
             ar: ar.map(o => ({
                 clientId: o.id,
                 name: o.companyName || o.personName || 'Unknown',
                 outstanding: o.outstanding || 0,
-                overdue: o.overdue || 0
+                overdue: o.overdue || 0,
+                firm: isAllFirms ? { id: o.firmId, name: o.firmName, code: o.firmCode } : null
             })),
             ap: ap.map(o => ({
                 clientId: o.id,
                 name: o.companyName || o.personName || 'Unknown',
                 outstanding: o.outstanding || 0,
-                overdue: o.overdue || 0
+                overdue: o.overdue || 0,
+                firm: isAllFirms ? { id: o.firmId, name: o.firmName, code: o.firmCode } : null
             }))
         });
     } catch (e) {
@@ -358,6 +412,7 @@ router.get('/ledger/:clientId', async (req, res) => {
     try {
         const { clientId } = req.params;
         const cid = parseInt(clientId);
+        const firmId = parseInt(req.query.firmId || req.headers['x-firm-id'] || '1');
 
         const client = await prisma.client.findUnique({
             where: { id: cid },
@@ -366,17 +421,17 @@ router.get('/ledger/:clientId', async (req, res) => {
         if (!client) return res.status(404).json({ error: 'Client not found' });
 
         const invoices = await prisma.invoice.findMany({
-            where: { clientId: cid, status: { not: 'CANCELLED' } },
+            where: { clientId: cid, OR: [{ firmId }, { firmId: null }], status: { not: 'CANCELLED' } },
             select: { id: true, invoiceNumber: true, date: true, grandTotal: true, notes: true }
         });
 
         const bills = await prisma.purchaseBill.findMany({
-            where: { clientId: cid, status: { not: 'CANCELLED' } },
+            where: { clientId: cid, OR: [{ firmId }, { firmId: null }], status: { not: 'CANCELLED' } },
             select: { id: true, billNumber: true, date: true, grandTotal: true, notes: true }
         });
 
         const payments = await prisma.payment.findMany({
-            where: { clientId: cid },
+            where: { clientId: cid, OR: [{ firmId }, { firmId: null }] },
             select: { id: true, reference: true, date: true, amount: true, type: true, note: true }
         });
 
@@ -437,7 +492,8 @@ router.get('/ledger/:clientId', async (req, res) => {
 // ── GET /api/reports/inventory-valuation ──────────────────────────────────
 router.get('/inventory-valuation', async (req, res) => {
     try {
-        // Get all active products with stock
+        // Product model does NOT have firmId — products are shared across firms
+        // We just query all active products with stock
         const products = await prisma.product.findMany({
             where: { isActive: true },
             select: { id: true, name: true, sku: true, currentStock: true, sellingPrice: true, purchasePrice: true }
@@ -463,10 +519,14 @@ router.get('/inventory-valuation', async (req, res) => {
         // Top 5 by retail value
         evaluated.sort((a, b) => b.retailValue - a.retailValue);
 
+        // No per-firm breakdown for inventory since products are shared
+        let breakdownByFirm = [];
+
         res.json({
             totalValuation,
             totalPotentialRevenue,
-            topProducts: evaluated.slice(0, 10)
+            topProducts: evaluated.slice(0, 10),
+            breakdownByFirm
         });
     } catch (e) {
         console.error('Inventory Valuation error:', e);

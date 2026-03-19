@@ -7,6 +7,58 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// ============================================
+// MULTI-FIRM SUPPORT
+// ============================================
+model Firm {
+  id            Int      @id @default(autoincrement())
+  name          String   @unique
+  code          String   @unique
+
+  // Business details (separate GST registration per firm)
+  businessName  String?
+  gstin         String?
+  pan           String?
+  phone         String?
+  email         String?
+  address       String?
+  city          String?
+  state         String?
+  pincode       String?
+
+  // Bank details per firm
+  bankName      String?
+  accountNumber String?
+  ifsc          String?
+  upiId         String?
+
+  // Prefixes per firm
+  invoicePrefix      String @default("INV-")
+  purchaseBillPrefix String @default("PB-")
+  quotationPrefix    String @default("QT-")
+  challanPrefix      String @default("DC-")
+  creditNotePrefix   String @default("CN-")
+  debitNotePrefix    String @default("DN-")
+
+  invoiceTerms String?
+
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations — firm-specific
+  invoices         Invoice[]
+  purchaseBills    PurchaseBill[]
+  payments         Payment[]
+  transactions     Transaction[]
+  quotations       Quotation[]
+  deliveryChallans DeliveryChallan[]
+  creditNotes      CreditNote[]
+  debitNotes       DebitNote[]
+  stockMovements   StockMovement[]
+  dayLedgers       DayLedger[]
+}
+
 model Transaction {
   id           Int      @id @default(autoincrement())
   date         DateTime
@@ -22,8 +74,11 @@ model Transaction {
   categoryId Int?
   category   Category? @relation(fields: [categoryId], references: [id])
 
-  userId Int  @default(1) // Defaulting to 1 (Admin) to support existing data migration
+  userId Int  @default(1)
   user   User @relation(fields: [userId], references: [id])
+
+  firmId Int?  @default(1)
+  firm   Firm? @relation(fields: [firmId], references: [id])
 
   note String?
 
@@ -40,7 +95,7 @@ model User {
   role     String
 
   securityQuestion String?
-  securityAnswer   String? // Hashed
+  securityAnswer   String?
 
   createdAt DateTime @default(now())
 
@@ -51,7 +106,7 @@ model User {
 model TxType {
   id                    Int                    @id @default(autoincrement())
   name                  String                 @unique
-  direction             String // SQLite does not support Enums, values: "IN", "OUT"
+  direction             String
   createdAt             DateTime               @default(now())
   txns                  Transaction[]
   recurringTransactions RecurringTransaction[]
@@ -100,6 +155,9 @@ model DayLedger {
   closing  Float?
   isClosed Boolean  @default(false)
 
+  firmId Int?  @default(1)
+  firm   Firm? @relation(fields: [firmId], references: [id])
+
   createdAt DateTime @default(now())
 }
 
@@ -118,7 +176,7 @@ model RecurringTransaction {
 
   note String?
 
-  frequency String // 'DAILY', 'WEEKLY', 'MONTHLY'
+  frequency String
   nextRun   DateTime
   isActive  Boolean  @default(true)
 
@@ -136,7 +194,7 @@ model Product {
   name        String
   sku         String?
   description String?
-  unit        String? // "Piece", "Meter", "Numbers", "Box", etc.
+  unit        String?
 
   // Pricing
   purchasePrice Float @default(0)
@@ -144,12 +202,12 @@ model Product {
 
   // Tax
   hsnCode String?
-  gstRate Float   @default(18) // GST percentage: 0, 5, 12, 18, 28
+  gstRate Float   @default(18)
 
   // Stock
   openingStock  Float @default(0)
   currentStock  Float @default(0)
-  lowStockAlert Float @default(0) // Alert when stock falls below this
+  lowStockAlert Float @default(0)
 
   isActive Boolean @default(true)
 
@@ -168,11 +226,14 @@ model StockMovement {
   productId Int
   product   Product @relation(fields: [productId], references: [id])
 
-  type        String // "IN", "OUT", "ADJUSTMENT"
+  type        String
   quantity    Float
-  reference   String? // "INV-001", "PB-005", "Manual Adjustment"
-  referenceId Int? // ID of invoice or purchase bill
+  reference   String?
+  referenceId Int?
   note        String?
+
+  firmId Int?  @default(1)
+  firm   Firm? @relation(fields: [firmId], references: [id])
 
   createdAt DateTime @default(now())
 
@@ -186,25 +247,20 @@ model Client {
   personId Int?    @unique
   person   Person? @relation(fields: [personId], references: [id])
 
-  // Business Info
   companyName String?
   gstin       String?
   pan         String?
 
-  // Contact
   email String?
   phone String?
 
-  // Address
   address String?
   city    String?
   state   String?
   pincode String?
 
-  // Billing defaults
-  billingType String @default("GST") // "GST", "NON_GST", "EXPORT"
-
-  type String @default("CUSTOMER") // "CUSTOMER", "VENDOR", "BOTH"
+  billingType String @default("GST")
+  type String @default("CUSTOMER")
 
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
@@ -222,14 +278,16 @@ model Client {
 // --- Invoices (Sales) ---
 model Invoice {
   id            Int       @id @default(autoincrement())
-  invoiceNumber String    @unique // "25-26#1", "INV-001"
+  invoiceNumber String    @unique
   date          DateTime
   dueDate       DateTime?
 
   clientId Int
   client   Client @relation(fields: [clientId], references: [id])
 
-  // Amounts
+  firmId Int?  @default(1)
+  firm   Firm? @relation(fields: [firmId], references: [id])
+
   subtotal        Float @default(0)
   discountAmount  Float @default(0)
   discountPercent Float @default(0)
@@ -242,17 +300,14 @@ model Invoice {
   roundOff        Float @default(0)
   grandTotal      Float @default(0)
 
-  // Status
-  status     String @default("UNPAID") // "UNPAID", "PARTIALLY_PAID", "PAID", "OVERDUE", "CANCELLED"
+  status     String @default("UNPAID")
   amountPaid Float  @default(0)
   balanceDue Float  @default(0)
 
-  // Metadata
   notes         String?
   terms         String?
   placeOfSupply String?
 
-  // Link to CashFlow Transaction (when payment recorded)
   transactionId Int?
 
   createdAt DateTime @default(now())
@@ -275,12 +330,12 @@ model InvoiceItem {
   productId Int?
   product   Product? @relation(fields: [productId], references: [id])
 
-  description String // Item name/description (in case product is deleted later)
+  description String
   sku         String?
   quantity    Float
   unit        String?
-  rate        Float // Price per unit
-  amount      Float // quantity * rate
+  rate        Float
+  amount      Float
 
   discountPercent Float @default(0)
   discountAmount  Float @default(0)
@@ -299,12 +354,15 @@ model InvoiceItem {
 model PurchaseBill {
   id           Int       @id @default(autoincrement())
   billNumber   String    @unique
-  vendorBillNo String? // Vendor's original bill number
+  vendorBillNo String?
   date         DateTime
   dueDate      DateTime?
 
   clientId Int
   client   Client @relation(fields: [clientId], references: [id])
+
+  firmId Int?  @default(1)
+  firm   Firm? @relation(fields: [firmId], references: [id])
 
   subtotal       Float @default(0)
   discountAmount Float @default(0)
@@ -316,7 +374,7 @@ model PurchaseBill {
   totalAmount    Float @default(0)
   grandTotal     Float @default(0)
 
-  status     String @default("UNPAID") // "UNPAID", "PARTIALLY_PAID", "PAID"
+  status     String @default("UNPAID")
   amountPaid Float  @default(0)
   balanceDue Float  @default(0)
 
@@ -368,11 +426,14 @@ model Quotation {
   clientId Int
   client   Client @relation(fields: [clientId], references: [id])
 
+  firmId Int?  @default(1)
+  firm   Firm? @relation(fields: [firmId], references: [id])
+
   subtotal   Float @default(0)
   totalTax   Float @default(0)
   grandTotal Float @default(0)
 
-  status               String @default("DRAFT") // "DRAFT", "SENT", "ACCEPTED", "REJECTED", "CONVERTED"
+  status               String @default("DRAFT")
   convertedToInvoiceId Int?
 
   notes String?
@@ -410,7 +471,10 @@ model DeliveryChallan {
   clientId Int
   client   Client @relation(fields: [clientId], references: [id])
 
-  status               String @default("PENDING") // "PENDING", "DELIVERED", "INVOICED"
+  firmId Int?  @default(1)
+  firm   Firm? @relation(fields: [firmId], references: [id])
+
+  status               String @default("PENDING")
   convertedToInvoiceId Int?
 
   notes           String?
@@ -445,10 +509,13 @@ model CreditNote {
   invoiceId Int?
   invoice   Invoice? @relation(fields: [invoiceId], references: [id])
 
+  firmId Int?  @default(1)
+  firm   Firm? @relation(fields: [firmId], references: [id])
+
   reason      String?
   totalAmount Float   @default(0)
 
-  status String @default("ACTIVE") // "ACTIVE", "USED", "CANCELLED"
+  status String @default("ACTIVE")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -465,10 +532,13 @@ model DebitNote {
   purchaseBillId Int?
   purchaseBill   PurchaseBill? @relation(fields: [purchaseBillId], references: [id])
 
+  firmId Int?  @default(1)
+  firm   Firm? @relation(fields: [firmId], references: [id])
+
   reason      String?
   totalAmount Float   @default(0)
 
-  status String @default("ACTIVE") // "ACTIVE", "USED", "CANCELLED"
+  status String @default("ACTIVE")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -483,19 +553,20 @@ model Payment {
   clientId Int
   client   Client @relation(fields: [clientId], references: [id])
 
-  // Link to what this payment is for
   invoiceId      Int?
   invoice        Invoice?      @relation(fields: [invoiceId], references: [id])
   purchaseBillId Int?
   purchaseBill   PurchaseBill? @relation(fields: [purchaseBillId], references: [id])
 
-  type      String // "RECEIVED", "MADE"
-  mode      String  @default("CASH") // "CASH", "BANK", "UPI", "CHEQUE"
-  reference String? // Cheque no, UPI ref, etc.
+  firmId Int?  @default(1)
+  firm   Firm? @relation(fields: [firmId], references: [id])
+
+  type      String
+  mode      String  @default("CASH")
+  reference String?
 
   note String?
 
-  // Link to CashFlow Transaction
   transactionId Int?
 
   createdAt DateTime @default(now())
@@ -540,18 +611,20 @@ model BusinessProfile {
 // --- SleekBill Import Tracking ---
 model ImportLog {
   id         Int    @id @default(autoincrement())
-  source     String // "SLEEKBILL"
+  source     String
   fileName   String
-  importType String // "INVENTORY_SALES", "CUSTOMERS", "ITEMS", "FULL"
+  importType String
 
   totalRecords Int @default(0)
   imported     Int @default(0)
   skipped      Int @default(0)
   errors       Int @default(0)
 
-  errorLog String? // JSON array of error messages
+  errorLog String?
 
-  status String @default("COMPLETED") // "IN_PROGRESS", "COMPLETED", "FAILED"
+  status String @default("COMPLETED")
+
+  firmId Int? @default(1)
 
   createdAt DateTime @default(now())
 }

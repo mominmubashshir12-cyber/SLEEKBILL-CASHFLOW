@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
 import ThemeToggle from "./ThemeToggle";
 import QuitButton from "./QuitButton";
+import FirmSwitcher from "./FirmSwitcher";
 import { LayoutDashboard, ReceiptText, Users, BarChart3, Settings, Sparkles, BookOpen, LogOut, UserCog, ChevronDown, Camera, Package, FileText, ShoppingCart, Building2, Upload, ClipboardList, Truck, FileMinus, FilePlus, CreditCard, IndianRupee, Shield, FileOutput, Workflow } from "lucide-react";
 
 export default function Sidebar() {
@@ -29,7 +30,6 @@ export default function Sidebar() {
             items: [
                 { name: "Clients", href: "/clients", icon: Building2 },
                 { name: "Items", href: "/items", icon: Package },
-                { name: "Parties", href: "/parties", icon: Users },
             ]
         },
         {
@@ -86,13 +86,18 @@ export default function Sidebar() {
     return (
         <aside className="w-72 bg-app-bg border-r border-border-base flex flex-col h-full overflow-hidden transition-all duration-300 z-50">
             {/* Brand Header */}
-            <div className="p-8 pb-6 flex-shrink-0">
+            <div className="p-8 pb-4 flex-shrink-0">
                 <div className="flex items-center gap-3">
                     <div className="w-10 h-10 bg-brand-primary rounded-xl flex items-center justify-center shadow-lg shadow-brand-primary/20">
                         <span className="text-white font-black text-xl">H</span>
                     </div>
                     <h2 className="font-black text-2xl text-text-primary tracking-tighter">Horizon</h2>
                 </div>
+            </div>
+
+            {/* Firm Switcher */}
+            <div className="px-4 pb-4 flex-shrink-0">
+                <FirmSwitcher />
             </div>
 
             {/* User Profile Section */}

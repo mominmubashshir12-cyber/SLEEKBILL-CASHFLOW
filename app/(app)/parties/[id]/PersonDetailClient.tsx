@@ -43,10 +43,10 @@ export default function PersonDetailClient({ id }: { id: number }) {
                                 className="bg-slate-800 p-3 rounded flex justify-between"
                             >
                                 <div>
-                                    ₹{t.amount} — {t.txType.name}
+                                    Rs. {t.amount} — {t.txType.name}
                                 </div>
                                 <div className="text-slate-400 text-sm">
-                                    Bal: ₹{balance}
+                                    Bal: Rs. {balance}
                                 </div>
                             </div>
                         );

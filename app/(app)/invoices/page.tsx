@@ -1,11 +1,18 @@
 "use client";
+import { toast } from "sonner";
+
 
 import { useState, useEffect, useMemo, useCallback } from "react";
-import { useRouter } from "next/navigation";
+
+import { useRouter } from "@/hooks/useSafeRouter";
+
+import { useFirm } from "@/contexts/FirmContext";
+
 import {
     Plus, Search, FileText, IndianRupee, TrendingUp,
-    AlertTriangle, Download, ChevronDown
+    AlertTriangle, Download, ChevronDown, Trash2
 } from "lucide-react";
+
 import {
     ResponsiveContainer, AreaChart, Area,
     XAxis, YAxis, Tooltip, CartesianGrid
@@ -84,7 +91,12 @@ const STATUS_CLS: Record<string, string> = {
     CANCELLED: "bg-surface text-text-tertiary border border-border-base opacity-75",
 };
 
-const fmt = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+const fmtRaw = (n: number) => {
+    const parts = n.toFixed(2).split(".");
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    return parts.join(".");
+};
+const fmt = (n: number) => `₹${fmtRaw(n)}`;
 const fmtDate = (d: string) => new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 
 // ─── Quick PDF from list ───────────────────────────────────────────────────────
@@ -113,7 +125,7 @@ function ChartTooltip({ active, payload, label }: any) {
                     <div className="w-2.5 h-2.5 rounded-full shadow-inner" style={{ background: p.color }} />
                     <span className="text-text-secondary capitalize font-medium">{p.name}:</span>
                     <span className="font-mono font-black tracking-widest" style={{ color: p.color }}>
-                        ₹{Number(p.value).toLocaleString("en-IN")}
+                        ₹{fmtRaw(Number(p.value))}
                     </span>
                 </div>
             ))}
@@ -133,6 +145,7 @@ const DATE_PRESETS = [
 
 export default function InvoicesPage() {
     const router = useRouter();
+    const { currentFirm, isFirmsLoading } = useFirm();
 
     const [invoices, setInvoices] = useState<Invoice[]>([]);
     const [loading, setLoading] = useState(true);
@@ -143,16 +156,39 @@ export default function InvoicesPage() {
     const [search, setSearch] = useState("");
     const [showCustom, setShowCustom] = useState(false);
 
-    useEffect(() => { load(); }, []);
+    const [deletingId, setDeletingId] = useState<number | null>(null);
+
+    useEffect(() => {
+        if (currentFirm) {
+            load();
+        } else if (!isFirmsLoading) {
+            setLoading(false);
+        }
+    }, [currentFirm, isFirmsLoading]);
 
     async function load() {
         try {
             setLoading(true);
-            const res = await fetch(`${API}/invoices`);
+            const res = await fetch(`${API}/invoices?firmId=${currentFirm?.id}`);
             const data = await res.json();
             setInvoices(Array.isArray(data) ? data : []);
         } catch (e) { console.error(e); }
         finally { setLoading(false); }
+    }
+
+    async function handleDelete(id: number) {
+        if (!confirm("Are you sure you want to delete this invoice? The stock will be restored.")) return;
+        setDeletingId(id);
+        try {
+            const res = await fetch(`${API}/invoices/${id}`, { method: 'DELETE' });
+            if (!res.ok) throw new Error("Failed to delete");
+            load();
+        } catch (e) {
+            console.error(e);
+            toast.error("Could not delete invoice");
+        } finally {
+            setDeletingId(null);
+        }
     }
 
     // ── Derived date bounds
@@ -405,6 +441,15 @@ export default function InvoicesPage() {
                                                 title="Download PDF"
                                             >
                                                 <Download className="w-4 h-4" />
+                                            </button>
+                                            {/* Delete */}
+                                            <button
+                                                onClick={(e) => { e.stopPropagation(); handleDelete(inv.id); }}
+                                                disabled={deletingId === inv.id}
+                                                className="p-2 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-500 hover:bg-rose-500 hover:text-white transition-colors disabled:opacity-50"
+                                                title="Delete Invoice"
+                                            >
+                                                <Trash2 className="w-4 h-4" />
                                             </button>
                                         </div>
                                     </td>

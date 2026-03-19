@@ -179,7 +179,7 @@ export default function OCRScanPage() {
 
                 const details = [
                     `📅 Date: ${txDate}`,
-                    `💰 Amount: ₹${tx.amount?.toLocaleString('en-IN')}`,
+                    `💰 Amount: Rs. ${tx.amount?.toLocaleString('en-IN')}`,
                     `📊 Type: ${tx.type || 'N/A'} (${tx.direction || ''})`,
                     tx.category ? `🏷️ Category: ${tx.category}` : null,
                     tx.person ? `👤 Party: ${tx.person}` : null,
@@ -396,7 +396,7 @@ export default function OCRScanPage() {
                                 <div className="space-y-2">
                                     <label className="text-[10px] font-black text-text-tertiary uppercase tracking-widest">Amount *</label>
                                     <div className="relative">
-                                        <span className="absolute left-4 top-1/2 -translate-y-1/2 text-text-tertiary font-bold">₹</span>
+                                        <span className="absolute left-4 top-1/2 -translate-y-1/2 text-text-tertiary font-bold">Rs. </span>
                                         <input
                                             type="number"
                                             value={amount}
@@ -518,7 +518,7 @@ export default function OCRScanPage() {
                                                 <span className="text-xs text-text-tertiary">{draft.date}</span>
                                             </div>
                                             <div className="flex items-baseline gap-1">
-                                                <span className="text-text-tertiary text-xs">₹</span>
+                                                <span className="text-text-tertiary text-xs">Rs. </span>
                                                 <span className="text-lg font-black text-text-primary">{draft.amount.toLocaleString()}</span>
                                             </div>
                                             <p className="text-sm text-text-secondary font-medium">{draft.description}</p>

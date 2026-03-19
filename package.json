@@ -1,13 +1,13 @@
 {
   "name": "cashflow-app",
-  "version": "0.1.124",
+  "version": "0.1.150",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "node -e \"const fs=require('fs'),f='node_modules/next/dist/build/index.js';fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace('workerResult.prerenderedRoutes && workerResult.prerenderedRoutes.length > 0','workerResult.prerenderedRoutes != null'));\" && next build --webpack",
     "start": "next start -p 3000",
     "lint": "eslint",
-    "package-server": "pkg api-server/server.js --target node18-win-x64 --output src-tauri/bin/api-server-x86_64-pc-windows-msvc.exe",
+    "package-server": "pkg api-server/server.js --target node18-win-x64 --output src-tauri/api-server-v2-x86_64-pc-windows-msvc.exe",
     "tauri": "tauri"
   },
   "dependencies": {
@@ -33,6 +33,7 @@
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "recharts": "^3.6.0",
+    "sonner": "^2.0.7",
     "tesseract.js": "^5.1.1",
     "xlsx": "^0.18.5"
   },

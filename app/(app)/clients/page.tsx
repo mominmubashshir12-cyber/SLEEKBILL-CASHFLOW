@@ -1,7 +1,9 @@
 "use client";
 import { useState, useEffect, useMemo } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/hooks/useSafeRouter";
 import { Building2, Users, Truck, Search, Plus, X, FileText, IndianRupee, Edit, Eye } from "lucide-react";
+import { toast } from "sonner";
+import { useFirm } from "@/contexts/FirmContext";
 
 const API = "http://localhost:3456/api";
 
@@ -31,6 +33,7 @@ const emptyForm = {
 
 export default function ClientsPage() {
     const router = useRouter();
+    const { currentFirm, isFirmsLoading } = useFirm();
     const [clients, setClients] = useState<Client[]>([]);
     const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState("");
@@ -40,25 +43,33 @@ export default function ClientsPage() {
     const [form, setForm] = useState(emptyForm);
     const [invoiceTotals, setInvoiceTotals] = useState<Record<number, { total: number; outstanding: number }>>({});
 
-    useEffect(() => { loadClients(); }, []);
+    useEffect(() => {
+        if (currentFirm) {
+            loadClients();
+        } else if (!isFirmsLoading) {
+            setLoading(false);
+        }
+    }, [currentFirm, isFirmsLoading]);
 
     async function loadClients() {
         try {
             setLoading(true);
-            const res = await fetch(`${API}/clients`);
+            const res = await fetch(`${API}/clients?firmId=${currentFirm?.id}`);
             const data = await res.json();
-            setClients(data);
+            setClients(Array.isArray(data) ? data : []);
 
             // Load invoice totals for outstanding calculation
             try {
-                const invRes = await fetch(`${API}/invoices`);
+                const invRes = await fetch(`${API}/invoices?firmId=${currentFirm?.id}`);
                 const invoices = await invRes.json();
                 const totals: Record<number, { total: number; outstanding: number }> = {};
-                invoices.forEach((inv: any) => {
-                    if (!totals[inv.clientId]) totals[inv.clientId] = { total: 0, outstanding: 0 };
-                    totals[inv.clientId].total += inv.grandTotal || 0;
-                    totals[inv.clientId].outstanding += inv.balanceDue || 0;
-                });
+                if (Array.isArray(invoices)) {
+                    invoices.forEach((inv: any) => {
+                        if (!totals[inv.clientId]) totals[inv.clientId] = { total: 0, outstanding: 0 };
+                        totals[inv.clientId].total += inv.grandTotal || 0;
+                        totals[inv.clientId].outstanding += inv.balanceDue || 0;
+                    });
+                }
                 setInvoiceTotals(totals);
             } catch (e) { console.error("Failed to load invoice totals", e); }
         } catch (err) { console.error(err); }
@@ -92,14 +103,14 @@ export default function ClientsPage() {
             const method = editing ? "PUT" : "POST";
             const res = await fetch(url, {
                 method, headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(form),
+                body: JSON.stringify({ ...form, firmId: currentFirm?.id }),
             });
             if (!res.ok) throw new Error("Failed to save client");
             setShowModal(false);
             setEditing(null);
             setForm(emptyForm);
             loadClients();
-        } catch (err: any) { alert(err.message); }
+        } catch (err: any) { toast.error(err.message); }
     }
 
     function startEdit(client: Client) {
@@ -139,7 +150,7 @@ export default function ClientsPage() {
                     { label: "TOTAL CLIENTS", value: metrics.total, icon: Users, color: "text-text-primary" },
                     { label: "CUSTOMERS", value: metrics.customers, icon: Building2, color: "text-brand-primary" },
                     { label: "VENDORS", value: metrics.vendors, icon: Truck, color: "text-amber-500" },
-                    { label: "TOTAL OUTSTANDING", value: `₹${metrics.totalOutstanding.toLocaleString("en-IN")}`, icon: IndianRupee, color: "text-emerald-500" },
+                    { label: "TOTAL OUTSTANDING", value: `Rs. ${metrics.totalOutstanding.toLocaleString("en-IN")}`, icon: IndianRupee, color: "text-emerald-500" },
                 ].map((m, i) => (
                     <div key={i} className="bg-surface rounded-2xl border border-border-base p-5">
                         <div className="flex items-center justify-between mb-2">
@@ -202,7 +213,7 @@ export default function ClientsPage() {
                                     <td className="px-4 py-3 text-sm text-text-secondary">{c.phone || "—"}</td>
                                     <td className="px-4 py-3 text-sm text-text-secondary font-medium">{c._count?.invoices || 0}</td>
                                     <td className={`px-4 py-3 text-sm font-bold font-mono ${outstanding > 0 ? "text-amber-500" : "text-text-tertiary"}`}>
-                                        {outstanding > 0 ? `₹${outstanding.toLocaleString("en-IN")}` : "—"}
+                                        {outstanding > 0 ? `Rs. ${outstanding.toLocaleString("en-IN")}` : "—"}
                                     </td>
                                     <td className="px-4 py-3 text-right" onClick={e => e.stopPropagation()}>
                                         <button onClick={() => startEdit(c)} className="p-1.5 hover:bg-surface-highlight text-text-tertiary hover:text-text-primary rounded transition-colors">

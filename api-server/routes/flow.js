@@ -1,7 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../db');
 
 // POST /api/flow/record
 router.post('/record', async (req, res) => {
@@ -23,6 +22,8 @@ router.post('/record', async (req, res) => {
         if (isNaN(finalAmount) || finalAmount <= 0) {
             return res.status(400).json({ error: 'Invalid amount' });
         }
+
+        const firmId = parseInt(req.body.firmId || req.headers['x-firm-id'] || '1');
 
         let direction = 'OUT';
         if (type === 'INCOME') direction = 'IN';
@@ -48,6 +49,7 @@ router.post('/record', async (req, res) => {
         // 1. Create Transaction (always)
         const transaction = await prisma.transaction.create({
             data: {
+                firmId,
                 date: new Date(date),
                 amount: finalAmount,
                 signedAmount,
@@ -91,6 +93,7 @@ router.post('/record', async (req, res) => {
 
             payment = await prisma.payment.create({
                 data: {
+                    firmId,
                     date: new Date(date),
                     amount: finalAmount,
                     clientId: clientId,

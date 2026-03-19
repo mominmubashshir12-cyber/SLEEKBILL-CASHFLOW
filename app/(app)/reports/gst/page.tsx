@@ -1,18 +1,21 @@
 "use client";
+import { toast } from "sonner";
 
 import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/hooks/useSafeRouter";
 import { Download, Search, FileText, ArrowLeft, Loader2, Calendar, FileBarChart, Scale, TrendingUp } from "lucide-react";
+import { useFirm } from "@/contexts/FirmContext";
 
 const API = "http://localhost:3456/api";
 
 type TabT = "GSTR1" | "GSTR3B" | "HSN" | "OUTSTANDING";
 
-const fmt2 = (n: number) => `₹${Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const fmt2 = (n: number) => `Rs. ${Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const fmtDate = (d: string) => new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 
 export default function GSTReportsPage() {
     const router = useRouter();
+    const { currentFirm, isFirmsLoading } = useFirm();
     const [loading, setLoading] = useState(false);
     const [tab, setTab] = useState<TabT>("GSTR1");
     const [startDate, setStartDate] = useState("");
@@ -23,7 +26,13 @@ export default function GSTReportsPage() {
     const [hsn, setHsn] = useState<any[]>([]);
     const [outstanding, setOutstanding] = useState<any[]>([]);
 
-    useEffect(() => { load(); }, [tab, startDate, endDate]);
+    useEffect(() => {
+        if (currentFirm) {
+            load();
+        } else if (!isFirmsLoading) {
+            setLoading(false);
+        }
+    }, [tab, startDate, endDate, currentFirm, isFirmsLoading]);
 
     async function load() {
         setLoading(true);
@@ -31,6 +40,7 @@ export default function GSTReportsPage() {
             const q = new URLSearchParams();
             if (startDate) q.append("startDate", startDate);
             if (endDate) q.append("endDate", endDate);
+            if (currentFirm?.id) q.append("firmId", String(currentFirm.id));
 
             if (tab === "GSTR1") {
                 const res = await fetch(`${API}/reports/gstr1?${q.toString()}`);
@@ -42,7 +52,7 @@ export default function GSTReportsPage() {
                 const res = await fetch(`${API}/reports/hsn-summary?${q.toString()}`);
                 setHsn(await res.json());
             } else if (tab === "OUTSTANDING") {
-                const res = await fetch(`${API}/reports/outstanding`); // Doesn't use date filter
+                const res = await fetch(`${API}/reports/outstanding?${q.toString()}`);
                 setOutstanding(await res.json());
             }
         } catch (e) { console.error(e); }
@@ -51,7 +61,7 @@ export default function GSTReportsPage() {
 
     // --- CSV Export Logic ---
     const exportCSV = (data: any[], filename: string) => {
-        if (!data.length) return alert("No data to export");
+        if (!data.length) return toast("No data to export");
         const headers = Object.keys(data[0]);
         const csvRows = [
             headers.join(","),
@@ -84,7 +94,7 @@ export default function GSTReportsPage() {
             <table className="w-full text-left whitespace-nowrap">
                 <thead>
                     <tr className="bg-surface-hover/80 text-[10px] font-semibold tracking-wider text-text-secondary uppercase">
-                        {headers.map((h, i) => <th key={i} className={`px-4 py-3 ${h.includes('₹') || h.includes('Amount') || h === 'Taxable' || h === 'Total' || h === 'Qty' ? 'text-right' : ''}`}>{h}</th>)}
+                        {headers.map((h, i) => <th key={i} className={`px-4 py-3 ${h.includes('Rs. ') || h.includes('Amount') || h === 'Taxable' || h === 'Total' || h === 'Qty' ? 'text-right' : ''}`}>{h}</th>)}
                     </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-700/30">

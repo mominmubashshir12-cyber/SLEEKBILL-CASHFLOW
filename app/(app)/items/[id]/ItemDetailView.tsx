@@ -1,7 +1,9 @@
 "use client";
+import { toast } from "sonner";
 
 import { useState, useEffect } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
+import { useRouter } from "@/hooks/useSafeRouter";;
 import { fetchProduct, adjustStock, Product, StockMovement } from "../../../lib/api";
 import { ArrowLeft, Package, History, TrendingUp, TrendingDown, Edit2 } from "lucide-react";
 
@@ -48,7 +50,7 @@ export default function ItemDetailView({ id: idProp }: { id: string }) {
             setAdjustQty(1);
             setAdjustNote("");
         } catch (err: any) {
-            alert(err.message);
+            toast.error(err.message);
         } finally {
             setAdjusting(false);
         }
@@ -113,11 +115,11 @@ export default function ItemDetailView({ id: idProp }: { id: string }) {
                             <div className="w-full h-px bg-border-base my-2" />
                             <div className="flex justify-between font-mono">
                                 <span className="text-text-tertiary font-sans">Purchase Price</span>
-                                <span className="text-text-primary">₹{product.purchasePrice.toFixed(2)}</span>
+                                <span className="text-text-primary">Rs. {product.purchasePrice.toFixed(2)}</span>
                             </div>
                             <div className="flex justify-between font-mono">
                                 <span className="text-text-tertiary font-sans">Selling Price</span>
-                                <span className="text-text-primary font-bold text-emerald-500">₹{product.sellingPrice.toFixed(2)}</span>
+                                <span className="text-text-primary font-bold text-emerald-500">Rs. {product.sellingPrice.toFixed(2)}</span>
                             </div>
                         </div>
                     </div>

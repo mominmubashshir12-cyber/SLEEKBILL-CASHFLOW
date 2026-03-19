@@ -1,4 +1,5 @@
 "use client";
+import { toast } from "sonner";
 
 import { useState } from "react";
 import { openToday } from "@/app/actions/dayLedger";
@@ -11,14 +12,14 @@ export default function OpenDayForm({ suggestedOpening }: { suggestedOpening: nu
 
     async function handleSubmit(e: React.FormEvent) {
         e.preventDefault();
-        if (!await showConfirm(`Open day with Opening Balance: ₹${opening}?`, { title: "Open Day", type: "info", confirmText: "Open Day" })) return;
+        if (!await showConfirm(`Open day with Opening Balance: Rs. ${opening}?`, { title: "Open Day", type: "info", confirmText: "Open Day" })) return;
 
         setLoading(true);
         try {
             await openToday(Number(opening));
             location.reload();
         } catch (e: any) {
-            showAlert(e.message, { type: "error" });
+            toast.error( e.message);
             setLoading(false);
         }
     }
@@ -36,7 +37,7 @@ export default function OpenDayForm({ suggestedOpening }: { suggestedOpening: nu
                         Opening Balance
                     </label>
                     <div className="relative">
-                        <span className="absolute left-3 top-2 text-slate-400">₹</span>
+                        <span className="absolute left-3 top-2 text-slate-400">Rs. </span>
                         <input
                             type="number"
                             value={opening}

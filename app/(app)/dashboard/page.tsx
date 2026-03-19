@@ -7,6 +7,7 @@ import MoneyFlowChart from '@/components/MoneyFlowChart';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip as RechartsTooltip, Cell, PieChart, Pie } from 'recharts';
 import { Wallet, TrendingUp, TrendingDown, ArrowUpRight, ArrowDownLeft, Clock, Banknote, Package, Users, FileText, AlertTriangle, Minus } from 'lucide-react';
 import { API_BASE_URL } from '@/app/lib/api';
+import { useFirm } from '@/contexts/FirmContext';
 
 // Safe fetch wrapper
 const fetchSafe = async (url: string) => {
@@ -21,6 +22,7 @@ const fetchSafe = async (url: string) => {
 };
 
 export default function DashboardPage() {
+    const { currentFirm, isFirmsLoading } = useFirm();
     const [summary, setSummary] = useState<SummaryData | null>(null);
     const [transactions, setTransactions] = useState<Transaction[]>([]);
 
@@ -58,10 +60,12 @@ export default function DashboardPage() {
             const firstDayLMStr = firstDayLastMonth.toISOString().split('T')[0];
             const lastDayLMStr = lastDayLastMonth.toISOString().split('T')[0];
 
+            const fid = currentFirm?.id ? `&firmId=${currentFirm.id}` : '';
+
             // 1. Fetch Core Dashboard Elements Safely
             const [sumData, txData] = await Promise.all([
-                fetchSafe(`${API_BASE_URL}/summary`),
-                fetchSafe(`${API_BASE_URL}/transactions?startDate=${todayStr}&endDate=${todayStr}`)
+                fetchSafe(`${API_BASE_URL}/summary?${fid.slice(1)}`),
+                fetchSafe(`${API_BASE_URL}/transactions?startDate=${todayStr}&endDate=${todayStr}${fid}`)
             ]);
 
             setSummary(sumData);
@@ -79,15 +83,15 @@ export default function DashboardPage() {
                 clientsData,
                 allInvoices // For Revenue Leaders mapping
             ] = await Promise.all([
-                fetchSafe(`${API_BASE_URL}/invoices?startDate=${firstDayStr}`),
-                fetchSafe(`${API_BASE_URL}/invoices?startDate=${firstDayLMStr}&endDate=${lastDayLMStr}`),
-                fetchSafe(`${API_BASE_URL}/invoices?status=UNPAID,PARTIALLY_PAID`),
-                fetchSafe(`${API_BASE_URL}/payments?type=RECEIVED&startDate=${firstDayStr}`),
-                fetchSafe(`${API_BASE_URL}/purchase-bills?startDate=${firstDayStr}`),
-                fetchSafe(`${API_BASE_URL}/purchase-bills?status=UNPAID,PARTIALLY_PAID`),
-                fetchSafe(`${API_BASE_URL}/products?isActive=true`),
-                fetchSafe(`${API_BASE_URL}/clients`),
-                fetchSafe(`${API_BASE_URL}/invoices`)
+                fetchSafe(`${API_BASE_URL}/invoices?startDate=${firstDayStr}${fid}`),
+                fetchSafe(`${API_BASE_URL}/invoices?startDate=${firstDayLMStr}&endDate=${lastDayLMStr}${fid}`),
+                fetchSafe(`${API_BASE_URL}/invoices?status=UNPAID,PARTIALLY_PAID${fid}`),
+                fetchSafe(`${API_BASE_URL}/payments?type=RECEIVED&startDate=${firstDayStr}${fid}`),
+                fetchSafe(`${API_BASE_URL}/purchase-bills?startDate=${firstDayStr}${fid}`),
+                fetchSafe(`${API_BASE_URL}/purchase-bills?status=UNPAID,PARTIALLY_PAID${fid}`),
+                fetchSafe(`${API_BASE_URL}/products?isActive=true`), // Products are shared
+                fetchSafe(`${API_BASE_URL}/clients`), // Clients are shared
+                fetchSafe(`${API_BASE_URL}/invoices?${fid.slice(1)}`)
             ]);
 
             const safeReduce = (arr: any[], key: string) => arr ? arr.reduce((sum, item) => sum + (item[key] || 0), 0) : null;
@@ -156,17 +160,39 @@ export default function DashboardPage() {
     }
 
     useEffect(() => {
-        loadData();
-    }, []);
+        if (currentFirm) loadData();
+    }, [currentFirm]);
 
     const netChange = (summary?.todayIn || 0) - (summary?.todayOut || 0);
 
-    if (loading && !summary) {
+    if (isFirmsLoading || (loading && currentFirm && !summary)) {
         return (
             <div className="h-full flex items-center justify-center p-8">
                 <div className="flex flex-col items-center gap-4">
                     <div className="w-10 h-10 border-4 border-brand-primary/20 border-t-brand-primary rounded-full animate-spin" />
                     <span className="text-text-secondary font-bold tracking-widest text-[10px] uppercase">Booting Command Center...</span>
+                </div>
+            </div>
+        );
+    }
+
+    if (!currentFirm && !isFirmsLoading) {
+        return (
+            <div className="h-full flex items-center justify-center p-8">
+                <div className="flex flex-col items-center gap-4 text-center">
+                    <div className="w-16 h-16 bg-surface-highlight rounded-full flex items-center justify-center mb-2 border border-border-base">
+                        <span className="text-3xl">🏢</span>
+                    </div>
+                    <h2 className="text-2xl font-black text-text-primary tracking-tight">No Firm Selected</h2>
+                    <p className="text-text-secondary text-sm font-medium max-w-sm mb-2">
+                        Please select an existing firm or create a new one from the sidebar to view your command center.
+                    </p>
+                    <button
+                        onClick={() => window.dispatchEvent(new CustomEvent('open-add-firm-modal'))}
+                        className="mt-2 px-6 py-3 bg-brand-primary text-white rounded-xl font-bold hover:bg-brand-primary/90 transition-colors text-sm"
+                    >
+                        Create New Firm
+                    </button>
                 </div>
             </div>
         );

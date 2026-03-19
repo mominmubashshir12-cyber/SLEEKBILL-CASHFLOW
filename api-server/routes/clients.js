@@ -1,7 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../db');
 
 // GET /api/clients - List all clients
 router.get('/', async (req, res) => {
@@ -21,49 +20,18 @@ router.get('/', async (req, res) => {
             ];
         }
 
-        const [clients, balanceAgg, invoicedAgg] = await Promise.all([
-            prisma.client.findMany({
-                where,
-                include: {
-                    person: true,
-                    _count: { select: { invoices: true, purchaseBills: true } }
-                },
-                orderBy: { createdAt: 'desc' }
-            }),
-            // Aggregate outstanding balance per client in one query
-            prisma.invoice.groupBy({
-                by: ['clientId'],
-                _sum: { balanceDue: true }
-            }),
-            // Aggregate total invoiced per client in one query
-            prisma.invoice.groupBy({
-                by: ['clientId'],
-                _sum: { grandTotal: true }
-            })
-        ]);
-
-        // Build a fast lookup map: clientId → outstanding balance / total invoiced
-        const balanceMap = {};
-        const invoicedMap = {};
-
-        balanceAgg.forEach(row => {
-            balanceMap[row.clientId] = row._sum.balanceDue || 0;
-        });
-        invoicedAgg.forEach(row => {
-            invoicedMap[row.clientId] = row._sum.grandTotal || 0;
+        const clients = await prisma.client.findMany({
+            where,
+            include: {
+                person: true
+            },
+            orderBy: { createdAt: 'desc' }
         });
 
-        const enriched = clients.map(c => ({
-            ...c,
-            outstandingBalance: balanceMap[c.id] || 0,
-            summary: {
-                totalInvoiced: invoicedMap[c.id] || 0
-            }
-        }));
-
-        res.json(enriched);
+        res.json(clients);
     } catch (error) {
-        res.status(500).json({ error: 'Failed to fetch clients' });
+        console.error('Clients API Error:', error.message);
+        res.status(500).json({ error: 'Failed to fetch clients', details: error.message });
     }
 });
 
@@ -104,21 +72,32 @@ router.get('/:id', async (req, res) => {
 // POST /api/clients - Create client
 router.post('/', async (req, res) => {
     try {
-        const { name, companyName, gstin, pan, email, phone, address, city, state, pincode, type, billingType } = req.body;
+        const { name, companyName, gstin, pan, email, phone, address, city, state, pincode, type, billingType, firmId } = req.body;
 
-        // Find or create Person
-        let person = await prisma.person.findUnique({ where: { name } });
-        if (!person) {
-            person = await prisma.person.create({ data: { name } });
+        if (!name || !name.trim()) {
+            return res.status(400).json({ error: 'Contact name is required' });
         }
+
+        // Always create a new Person record (name is no longer unique)
+        const person = await prisma.person.create({ 
+            data: { name: name.trim() } 
+        });
 
         const client = await prisma.client.create({
             data: {
                 personId: person.id,
                 companyName: companyName || name,
-                gstin, pan, email, phone, address, city, state, pincode,
+                gstin: gstin || null,
+                pan: pan || null,
+                email: email || null,
+                phone: phone || null,
+                address: address || null,
+                city: city || null,
+                state: state || null,
+                pincode: pincode || null,
                 type: type || 'CUSTOMER',
                 billingType: billingType || 'GST',
+                firmId: firmId ? parseInt(firmId) : null,
             },
             include: { person: true }
         });
@@ -126,7 +105,10 @@ router.post('/', async (req, res) => {
         res.status(201).json(client);
     } catch (error) {
         console.error('Error creating client:', error);
-        res.status(500).json({ error: 'Failed to create client' });
+        if (error.code === 'P2002') {
+            return res.status(400).json({ error: 'A Client with this company name already exists' });
+        }
+        res.status(500).json({ error: 'Failed to create client: ' + error.message });
     }
 });
 

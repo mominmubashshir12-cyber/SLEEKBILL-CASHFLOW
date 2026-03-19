@@ -1,19 +1,15 @@
 "use client";
 
 import { useEffect, useState, useMemo } from 'react';
-import {
-    fetchTransactions, fetchCategories, fetchPersons,
-    type Transaction, type Category, type Person
-} from '@/app/lib/api';
+import { fetchTransactions, fetchCategories, fetchPersons, type Transaction, type Category, type Person } from '@/app/lib/api';
 import SearchableSelect from '@/components/SearchableSelect';
 import { generateReportPDF } from '@/app/utils/pdfGenerator';
-import {
-    FileText, Download, PieChart as ChartIcon, Calendar, User, Tag,
-    ArrowRight, Banknote, Smartphone, ArrowUpRight, ArrowDownLeft,
-    Zap, Activity, TrendingUp, TrendingDown, Layers, ArrowUpDown
-} from 'lucide-react';
+import { useFirm } from '@/contexts/FirmContext';
+import { toast } from 'sonner';
+import { FileText, Download, PieChart as ChartIcon, Calendar, User, Tag, ArrowRight, Banknote, Smartphone, ArrowUpRight, ArrowDownLeft, Zap, Activity, TrendingUp, TrendingDown, Layers, ArrowUpDown } from 'lucide-react';
 
 export default function ReportsPage() {
+    const { currentFirm } = useFirm();
     const [categories, setCategories] = useState<Category[]>([]);
     const [persons, setPersons] = useState<Person[]>([]);
     const [startDate, setStartDate] = useState('');
@@ -28,14 +24,16 @@ export default function ReportsPage() {
     const [sortOrder, setSortOrder] = useState<'NONE' | 'HIGH' | 'LOW'>('NONE');
 
     useEffect(() => {
+        if (!currentFirm) return;
         Promise.all([fetchCategories(), fetchPersons()]).then(([c, p]) => {
             setCategories(c.sort((a, b) => a.name.localeCompare(b.name)));
             setPersons(p.sort((a, b) => a.name.localeCompare(b.name)));
         });
-    }, []);
+    }, [currentFirm]);
 
     const handleGenerate = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (!currentFirm) return;
         setLoading(true);
         try {
             let data = await fetchTransactions({
@@ -44,6 +42,7 @@ export default function ReportsPage() {
                 endDate: endDate || undefined,
                 categoryId: categoryId ? parseInt(categoryId) : undefined,
                 personId: personId ? parseInt(personId) : undefined,
+                firmId: currentFirm.id,
             });
 
             // Filter Channel Logic
@@ -62,7 +61,7 @@ export default function ReportsPage() {
 
             setResults(data);
             setExecuted(true);
-        } catch (e) { alert("Failed"); } finally { setLoading(false); }
+        } catch (e) { toast.error("Failed to generate report"); } finally { setLoading(false); }
     };
 
     // Sort results based on sortOrder
@@ -292,7 +291,7 @@ export default function ReportsPage() {
                                 <FileText className="w-4 h-4" /> Export PDF
                             </button>
                             <a
-                                href={`http://localhost:3456/api/export-csv?startDate=${startDate || ''}&endDate=${endDate || ''}&categoryId=${categoryId || ''}&personId=${personId || ''}`}
+                                href={`http://localhost:3456/api/export-csv?startDate=${startDate || ''}&endDate=${endDate || ''}&categoryId=${categoryId || ''}&personId=${personId || ''}&firmId=${currentFirm?.id || ''}`}
                                 className="glass px-6 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest text-[#00ffa3] hover:bg-[#00ffa3]/10 transition-all flex items-center gap-3 no-underline border border-[#00ffa3]/20 hover:border-[#00ffa3]/40 hover:scale-105 active:scale-95"
                             >
                                 <Download className="w-4 h-4" /> Export CSV

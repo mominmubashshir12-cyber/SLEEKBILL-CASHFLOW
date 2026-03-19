@@ -1,10 +1,12 @@
 "use client";
+import { toast } from "sonner";
 
 import { useState, useEffect, useMemo } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/hooks/useSafeRouter";
+import { useFirm } from "@/contexts/FirmContext";
 import {
     Plus, Search, ShoppingCart, Clock, AlertTriangle,
-    CheckCircle2, IndianRupee
+    CheckCircle2, IndianRupee, Trash2
 } from "lucide-react";
 
 const API = "http://localhost:3456/api";
@@ -48,21 +50,44 @@ const STATUS_TABS = ["ALL", "UNPAID", "PARTIALLY_PAID", "PAID", "OVERDUE"] as co
 
 export default function PurchaseBillsPage() {
     const router = useRouter();
+    const { currentFirm, isFirmsLoading } = useFirm();
     const [bills, setBills] = useState<PurchaseBill[]>([]);
     const [loading, setLoading] = useState(true);
     const [statusTab, setStatusTab] = useState("ALL");
     const [search, setSearch] = useState("");
+    const [deletingId, setDeletingId] = useState<number | null>(null);
 
-    useEffect(() => { load(); }, []);
+    useEffect(() => {
+        if (currentFirm) {
+            load();
+        } else if (!isFirmsLoading) {
+            setLoading(false);
+        }
+    }, [currentFirm, isFirmsLoading]);
 
     async function load() {
         try {
             setLoading(true);
-            const res = await fetch(`${API}/purchase-bills`);
+            const res = await fetch(`${API}/purchase-bills?firmId=${currentFirm?.id}`);
             const data = await res.json();
             setBills(Array.isArray(data) ? data : []);
         } catch (e) { console.error(e); }
         finally { setLoading(false); }
+    }
+
+    async function handleDelete(id: number) {
+        if (!confirm("Are you sure you want to delete this purchase bill? The stock numbers will be reversed.")) return;
+        setDeletingId(id);
+        try {
+            const res = await fetch(`${API}/purchase-bills/${id}`, { method: 'DELETE' });
+            if (!res.ok) throw new Error("Failed to delete");
+            load();
+        } catch (e) {
+            console.error(e);
+            toast.error("Could not delete purchase bill");
+        } finally {
+            setDeletingId(null);
+        }
     }
 
     // ── Metrics (MTD)
@@ -212,6 +237,15 @@ export default function PurchaseBillsPage() {
                                                         <IndianRupee className="w-4 h-4" />
                                                     </button>
                                                 )}
+                                                {/* Delete */}
+                                                <button
+                                                    onClick={(e) => { e.stopPropagation(); handleDelete(b.id); }}
+                                                    disabled={deletingId === b.id}
+                                                    className="p-2 hover:bg-rose-500/10 rounded-xl transition-colors text-rose-500 border border-transparent hover:border-rose-500/20 disabled:opacity-50"
+                                                    title="Delete Purchase Bill"
+                                                >
+                                                    <Trash2 className="w-4 h-4" />
+                                                </button>
                                             </div>
                                         </td>
                                     </tr>

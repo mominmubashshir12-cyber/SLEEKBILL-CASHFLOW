@@ -4,24 +4,28 @@ import { useState, useEffect } from 'react';
 import { fetchClientLedger, type ClientLedgerData } from '@/app/lib/api';
 import { fetchClients, type Client } from '@/app/lib/api';
 import SearchableSelect from '@/components/SearchableSelect';
+import { useFirm } from '@/contexts/FirmContext';
 import { FileText, Loader2, ArrowRight } from 'lucide-react';
 
 export default function ClientLedgerView() {
+    const { currentFirm } = useFirm();
     const [clients, setClients] = useState<Client[]>([]);
     const [clientId, setClientId] = useState('');
     const [data, setData] = useState<ClientLedgerData | null>(null);
     const [loading, setLoading] = useState(false);
 
     useEffect(() => {
-        fetchClients().then(setClients).catch(console.error);
-    }, []);
+        if (currentFirm) {
+            fetchClients({ firmId: currentFirm.id }).then(setClients).catch(console.error);
+        }
+    }, [currentFirm]);
 
     const handleGenerate = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!clientId) return;
+        if (!clientId || !currentFirm) return;
         setLoading(true);
         try {
-            const res = await fetchClientLedger(parseInt(clientId));
+            const res = await fetchClientLedger(parseInt(clientId), currentFirm.id);
             setData(res);
         } catch (e) {
             console.error(e);

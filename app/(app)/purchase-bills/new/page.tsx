@@ -1,11 +1,13 @@
 "use client";
+import { toast } from "sonner";
 
 import { useState, useEffect, useMemo } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/hooks/useSafeRouter";
 import {
     ArrowLeft, Plus, Trash2, Save, Loader2,
     Search, ChevronDown, ArrowUpCircle
 } from "lucide-react";
+import { useFirm } from "@/contexts/FirmContext";
 
 const API = "http://localhost:3456/api";
 
@@ -114,6 +116,7 @@ function SearchableSelect<T extends { id: number }>({
 // ─── Main Page ─────────────────────────────────────────────────────────────────
 export default function NewPurchaseBillPage() {
     const router = useRouter();
+    const { currentFirm, isFirmsLoading } = useFirm();
 
     const [vendors, setVendors] = useState<Client[]>([]);
     const [products, setProducts] = useState<Product[]>([]);
@@ -136,22 +139,30 @@ export default function NewPurchaseBillPage() {
     });
     const [items, setItems] = useState<LineItem[]>([newItem()]);
 
-    useEffect(() => { loadDeps(); }, []);
+    useEffect(() => {
+        if (currentFirm) {
+            loadDeps();
+        } else if (!isFirmsLoading) {
+            setLoading(false);
+        }
+    }, [currentFirm, isFirmsLoading]);
 
     async function loadDeps() {
         try {
             setLoading(true);
-            const [cRes, pRes] = await Promise.all([
-                fetch(`${API}/clients`),
-                fetch(`${API}/products`),
+            const [cRes, pRes, nRes] = await Promise.all([
+                fetch(`${API}/clients?firmId=${currentFirm?.id}`),
+                fetch(`${API}/products?firmId=${currentFirm?.id}`),
+                fetch(`${API}/purchase-bills/next-number?firmId=${currentFirm?.id}`),
             ]);
-            const [cData, pData] = await Promise.all([cRes.json(), pRes.json()]);
+            const [cData, pData, nData] = await Promise.all([cRes.json(), pRes.json(), nRes.json()]);
             // Filter only VENDOR / BOTH types
             const vendorList = Array.isArray(cData)
                 ? cData.filter((c: Client) => c.type === "VENDOR" || c.type === "BOTH")
                 : [];
             setVendors(vendorList);
             setProducts(Array.isArray(pData) ? pData.filter((p: Product) => p.isActive) : []);
+            if (nData?.nextNumber) setBillNumber(nData.nextNumber);
         } catch (e) { console.error(e); }
         finally { setLoading(false); }
     }
@@ -211,8 +222,8 @@ export default function NewPurchaseBillPage() {
     // ── Submit
     async function handleSubmit(e: React.FormEvent) {
         e.preventDefault();
-        if (!vendorId) { alert("Please select a vendor"); return; }
-        if (!items[0]?.description) { alert("Please add at least one item"); return; }
+        if (!vendorId) { toast.error("Please select a vendor"); return; }
+        if (!items[0]?.description) { toast.error("Please add at least one item"); return; }
         setSaving(true);
         try {
             const res = await fetch(`${API}/purchase-bills`, {
@@ -222,7 +233,7 @@ export default function NewPurchaseBillPage() {
                     clientId: Number(vendorId),
                     billNumber, vendorBillNo: vendorBillNo || undefined,
                     date, dueDate: dueDate || undefined,
-                    placeOfSupply, notes: notes || undefined,
+                    placeOfSupply, notes: notes || undefined, firmId: currentFirm?.id,
                     items: items.map(it => ({
                         productId: it.productId || undefined,
                         description: it.description,
@@ -238,9 +249,10 @@ export default function NewPurchaseBillPage() {
             });
             if (!res.ok) { const err = await res.json(); throw new Error(err.error || "Failed"); }
             const data = await res.json();
-            router.push(`/purchase-bills/${data.id}`);
+            toast.success("Purchase Bill created successfully!");
+            router.push(`/purchase-bills/`);
         } catch (err: any) {
-            alert(err.message);
+            toast.error(err.message);
         } finally { setSaving(false); }
     }
 
@@ -345,8 +357,8 @@ export default function NewPurchaseBillPage() {
                                     }`}>
                                     <div className="w-1.5 h-1.5 rounded-full bg-current" />
                                     {isInterState
-                                        ? `INTER-STATE — IGST: ₹${fmt2(calc.igstTotal)}`
-                                        : `INTRA-STATE — CGST: ₹${fmt2(calc.cgstTotal)} + SGST: ₹${fmt2(calc.sgstTotal)}`
+                                        ? `INTER-STATE — IGST: Rs. ${fmt2(calc.igstTotal)}`
+                                        : `INTRA-STATE — CGST: Rs. ${fmt2(calc.cgstTotal)} + SGST: Rs. ${fmt2(calc.sgstTotal)}`
                                     }
                                 </div>
                             </div>
@@ -373,14 +385,14 @@ export default function NewPurchaseBillPage() {
                                         <th className="text-left px-4 py-4" style={{ minWidth: '120px' }}>HSN</th>
                                         <th className="text-right px-4 py-4" style={{ minWidth: '100px' }}>Qty</th>
                                         <th className="text-left px-4 py-4" style={{ minWidth: '100px' }}>Unit</th>
-                                        <th className="text-right px-4 py-4" style={{ minWidth: '140px' }}>Buy Rate (₹)</th>
+                                        <th className="text-right px-4 py-4" style={{ minWidth: '140px' }}>Buy Rate (Rs. )</th>
                                         <th className="text-right px-4 py-4" style={{ minWidth: '100px' }}>Disc%</th>
                                         <th className="text-center px-4 py-4" style={{ minWidth: '100px' }}>GST%</th>
-                                        <th className="text-right px-4 py-4" style={{ minWidth: '140px' }}>Taxable (₹)</th>
+                                        <th className="text-right px-4 py-4" style={{ minWidth: '140px' }}>Taxable (Rs. )</th>
                                         <th className="text-right px-4 py-4" style={{ minWidth: '140px' }}>
-                                            {isInterState ? "IGST (₹)" : "CGST+SGST (₹)"}
+                                            {isInterState ? "IGST (Rs. )" : "CGST+SGST (Rs. )"}
                                         </th>
-                                        <th className="text-right px-4 py-4" style={{ minWidth: '160px' }}>Total (₹)</th>
+                                        <th className="text-right px-4 py-4" style={{ minWidth: '160px' }}>Total (Rs. )</th>
                                         <th className="w-10"></th>
                                     </tr>
                                 </thead>
@@ -492,22 +504,22 @@ export default function NewPurchaseBillPage() {
                     <div className="sticky top-6 bg-surface rounded-3xl border border-border-base p-6 sm:p-8 space-y-4 shadow-sm">
                         <h2 className="text-xs font-black tracking-widest text-text-tertiary uppercase mb-6">Summary</h2>
 
-                        <TRow label="Subtotal" value={`₹${fmt2(calc.subtotal)}`} />
+                        <TRow label="Subtotal" value={`Rs. ${fmt2(calc.subtotal)}`} />
                         <div className="border-t border-border-base pt-4 space-y-3">
                             {isInterState
-                                ? <TRow label="IGST" value={`₹${fmt2(calc.igstTotal)}`} cls="text-purple-500" />
+                                ? <TRow label="IGST" value={`Rs. ${fmt2(calc.igstTotal)}`} cls="text-purple-500" />
                                 : <>
-                                    <TRow label="CGST" value={`₹${fmt2(calc.cgstTotal)}`} cls="text-blue-500" />
-                                    <TRow label="SGST" value={`₹${fmt2(calc.sgstTotal)}`} cls="text-blue-500" />
+                                    <TRow label="CGST" value={`Rs. ${fmt2(calc.cgstTotal)}`} cls="text-blue-500" />
+                                    <TRow label="SGST" value={`Rs. ${fmt2(calc.sgstTotal)}`} cls="text-blue-500" />
                                 </>
                             }
-                            <TRow label="Total Tax" value={`₹${fmt2(calc.taxTotal)}`} bold />
+                            <TRow label="Total Tax" value={`Rs. ${fmt2(calc.taxTotal)}`} bold />
                         </div>
-                        {calc.roundOff !== 0 && <TRow label="Round Off" value={`₹${fmt2(calc.roundOff)}`} cls="text-text-secondary text-xs" />}
+                        {calc.roundOff !== 0 && <TRow label="Round Off" value={`Rs. ${fmt2(calc.roundOff)}`} cls="text-text-secondary text-xs" />}
 
                         <div className="border-t border-border-base pt-5">
                             <div className="text-xs font-black text-text-tertiary uppercase tracking-widest mb-1.5">Total Payable</div>
-                            <div className="text-4xl font-black text-brand-primary font-mono tracking-tighter">₹{calc.grand.toLocaleString("en-IN")}</div>
+                            <div className="text-4xl font-black text-brand-primary font-mono tracking-tighter">Rs. {calc.grand.toLocaleString("en-IN")}</div>
                         </div>
 
                         <button type="submit" disabled={saving}

@@ -66,13 +66,19 @@ export const generateReportPDF = (
 
     doc.setFontSize(12);
     doc.setTextColor(0); // Black
-    doc.text(`Rs. ${totals.totalIn.toLocaleString()}`, 20, startY + 18);
-    doc.text(`Rs. ${totals.totalOut.toLocaleString()}`, 80, startY + 18);
+    const fmt = (val: number) => {
+        const parts = val.toFixed(2).split(".");
+        parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+        return parts.join(".");
+    };
+
+    doc.text(`Rs. ${fmt(totals.totalIn)}`, 20, startY + 18);
+    doc.text(`Rs. ${fmt(totals.totalOut)}`, 80, startY + 18);
 
     // Conditional Color for Net
     if (totals.net >= 0) doc.setTextColor(22, 163, 74); // Green
     else doc.setTextColor(220, 38, 38); // Red
-    doc.text(`Rs. ${totals.net.toLocaleString()}`, 140, startY + 18);
+    doc.text(`Rs. ${fmt(totals.net)}`, 140, startY + 18);
 
     // --- Table ---
     // Mapping data
@@ -82,7 +88,7 @@ export const generateReportPDF = (
         t.category?.name || '-',
         t.note || '',
         t.txType.name,
-        t.amount.toLocaleString()
+        fmt(t.amount)
     ]);
 
     autoTable(doc, {

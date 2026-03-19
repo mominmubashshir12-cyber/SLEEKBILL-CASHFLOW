@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/hooks/useSafeRouter";
+import { useFirm } from "@/contexts/FirmContext";
 import { Plus, Search, Truck, Clock, PackageCheck, FileText, Send } from "lucide-react";
 
 const API = "http://localhost:3456/api";
@@ -38,17 +39,24 @@ function clientName(c: Challan) {
 
 export default function DeliveryChallansPage() {
     const router = useRouter();
+    const { currentFirm, isFirmsLoading } = useFirm();
     const [challans, setChallans] = useState<Challan[]>([]);
     const [loading, setLoading] = useState(true);
     const [tab, setTab] = useState("ALL");
     const [search, setSearch] = useState("");
 
-    useEffect(() => { load(); }, []);
+    useEffect(() => {
+        if (currentFirm) {
+            load();
+        } else if (!isFirmsLoading) {
+            setLoading(false);
+        }
+    }, [currentFirm, isFirmsLoading]);
 
     async function load() {
         try {
             setLoading(true);
-            const res = await fetch(`${API}/delivery-challans`);
+            const res = await fetch(`${API}/delivery-challans?firmId=${currentFirm?.id}`);
             const data = await res.json();
             setChallans(Array.isArray(data) ? data : []);
         } catch (e) { console.error(e); }

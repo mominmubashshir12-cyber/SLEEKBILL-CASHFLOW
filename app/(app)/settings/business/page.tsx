@@ -1,32 +1,42 @@
 "use client";
+import { toast } from "sonner";
 
 import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/hooks/useSafeRouter";
 import { Building2, Save, ArrowLeft, Loader2, MapPin, Landmark, Settings, Hash, FileText } from "lucide-react";
+import { useFirm } from "@/contexts/FirmContext";
 
 const API = "http://localhost:3456/api";
 
 export default function BusinessProfilePage() {
     const router = useRouter();
+    const { currentFirm, isFirmsLoading, refreshFirms } = useFirm();
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
 
     const [form, setForm] = useState({
+        name: "", code: "",
         businessName: "", gstin: "", pan: "",
         phone: "", email: "", website: "",
         address: "", city: "", state: "", pincode: "",
-        bankName: "", accountNumber: "", ifscCode: "", upiId: "",
-        invoicePrefix: "INV-", purchasePrefix: "PB-", quotationPrefix: "QT-",
+        bankName: "", accountNumber: "", ifsc: "", upiId: "",
+        invoicePrefix: "INV-", purchaseBillPrefix: "PB-", quotationPrefix: "QT-",
         challanPrefix: "DC-", creditNotePrefix: "CN-", debitNotePrefix: "DN-",
-        defaultTerms: ""
+        invoiceTerms: ""
     });
 
-    useEffect(() => { load(); }, []);
+    useEffect(() => {
+        if (currentFirm) {
+            load();
+        } else if (!isFirmsLoading) {
+            setLoading(false);
+        }
+    }, [currentFirm, isFirmsLoading]);
 
     async function load() {
         try {
             setLoading(true);
-            const res = await fetch(`${API}/business-profile`);
+            const res = await fetch(`${API}/firms/${currentFirm?.id}`);
             if (res.ok) {
                 const data = await res.json();
                 setForm(prev => ({ ...prev, ...data }));
@@ -40,17 +50,19 @@ export default function BusinessProfilePage() {
 
     async function handleSave(e: React.FormEvent) {
         e.preventDefault();
+        if (!currentFirm) return;
         setSaving(true);
         try {
-            const res = await fetch(`${API}/business-profile`, {
+            const res = await fetch(`${API}/firms/${currentFirm.id}`, {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(form)
             });
             if (!res.ok) throw new Error("Failed to save profile");
-            alert("Settings saved successfully");
+            toast("Firm settings saved successfully");
+            refreshFirms();
         } catch (e: any) {
-            alert(e.message || "Something went wrong");
+            toast(e.message || "Something went wrong");
         } finally {
             setSaving(false);
         }
@@ -76,10 +88,10 @@ export default function BusinessProfilePage() {
                         <ArrowLeft className="w-4 h-4 text-text-secondary" />
                     </button>
                     <div>
-                        <h1 className="text-2xl font-bold tracking-tight text-text-primary flex items-center gap-2">
-                            <Building2 className="w-6 h-6 text-brand-primary" /> BUSINESS PROFILE
+                        <h1 className="text-2xl font-bold tracking-tight text-text-primary flex items-center gap-2 text-wrap">
+                            <Building2 className="w-6 h-6 text-brand-primary" /> {currentFirm?.name.toUpperCase()} SETTINGS
                         </h1>
-                        <p className="text-xs tracking-wider text-text-tertiary mt-1">COMPANY DETAILS • INVOICING PREFERENCES</p>
+                        <p className="text-xs tracking-wider text-text-tertiary mt-1">FIRM DETAILS • INVOICING PREFERENCES</p>
                     </div>
                 </div>
                 <button onClick={handleSave} disabled={saving} className="flex items-center gap-2 bg-brand-primary hover:bg-brand-hover text-white px-5 py-2 rounded-lg text-sm font-medium transition disabled:opacity-50">
@@ -96,8 +108,16 @@ export default function BusinessProfilePage() {
                         <Building2 className="w-4 h-4 text-brand-primary" /> Basic Information
                     </h2>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div className="md:col-span-2">
+                            <Label>Firm Name (Internal)</Label>
+                            <input value={form.name || ""} onChange={e => setForm({ ...form, name: e.target.value })} className={inp} />
+                        </div>
+                        <div>
+                            <Label>Firm Code</Label>
+                            <input value={form.code || ""} readOnly className={`${inp} bg-surface-highlight cursor-not-allowed uppercase font-mono`} />
+                        </div>
                         <div className="md:col-span-3">
-                            <Label>Business Name</Label>
+                            <Label>Display Business Name (On Invoices)</Label>
                             <input value={form.businessName || ""} onChange={e => setForm({ ...form, businessName: e.target.value })} className={inp} placeholder="Your Company Name" />
                         </div>
                         <div>
@@ -110,7 +130,7 @@ export default function BusinessProfilePage() {
                         </div>
                         <div>
                             <Label>Website</Label>
-                            <input value={form.website || ""} onChange={e => setForm({ ...form, website: e.target.value })} className={inp} placeholder="www.example.com" />
+                            <input value={form.website || ""} onChange={e => setForm({ ...form, website: e.target.value })} className={inp} placeholder="Optional" />
                         </div>
                     </div>
                 </div>
@@ -168,12 +188,12 @@ export default function BusinessProfilePage() {
                                 <input value={form.bankName || ""} onChange={e => setForm({ ...form, bankName: e.target.value })} className={inp} />
                             </div>
                             <div>
-                                <Label>Account Numbber</Label>
+                                <Label>Account Number</Label>
                                 <input value={form.accountNumber || ""} onChange={e => setForm({ ...form, accountNumber: e.target.value })} className={`${inp} font-mono`} />
                             </div>
                             <div>
                                 <Label>IFSC Code</Label>
-                                <input value={form.ifscCode || ""} onChange={e => setForm({ ...form, ifscCode: e.target.value })} className={`${inp} font-mono uppercase`} />
+                                <input value={form.ifsc || ""} onChange={e => setForm({ ...form, ifsc: e.target.value })} className={`${inp} font-mono uppercase`} />
                             </div>
                             <div className="col-span-2">
                                 <Label>UPI ID (Optional)</Label>
@@ -190,7 +210,7 @@ export default function BusinessProfilePage() {
                     </h2>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
                         <div><Label>Invoice Prefix</Label><input value={form.invoicePrefix || ""} onChange={e => setForm({ ...form, invoicePrefix: e.target.value })} className={`${inp} font-mono`} /></div>
-                        <div><Label>Purch. Bill Prefix</Label><input value={form.purchasePrefix || ""} onChange={e => setForm({ ...form, purchasePrefix: e.target.value })} className={`${inp} font-mono`} /></div>
+                        <div><Label>Purch. Bill Prefix</Label><input value={form.purchaseBillPrefix || ""} onChange={e => setForm({ ...form, purchaseBillPrefix: e.target.value })} className={`${inp} font-mono`} /></div>
                         <div><Label>Quote Prefix</Label><input value={form.quotationPrefix || ""} onChange={e => setForm({ ...form, quotationPrefix: e.target.value })} className={`${inp} font-mono`} /></div>
                         <div><Label>Challan Prefix</Label><input value={form.challanPrefix || ""} onChange={e => setForm({ ...form, challanPrefix: e.target.value })} className={`${inp} font-mono`} /></div>
                         <div><Label>CN Prefix</Label><input value={form.creditNotePrefix || ""} onChange={e => setForm({ ...form, creditNotePrefix: e.target.value })} className={`${inp} font-mono`} /></div>
@@ -198,7 +218,7 @@ export default function BusinessProfilePage() {
                     </div>
                     <div>
                         <Label>Default Invoice Terms & Conditions</Label>
-                        <textarea rows={4} value={form.defaultTerms || ""} onChange={e => setForm({ ...form, defaultTerms: e.target.value })} className={inp} placeholder="Terms of service, return policy, payment instructions..." />
+                        <textarea rows={4} value={form.invoiceTerms || ""} onChange={e => setForm({ ...form, invoiceTerms: e.target.value })} className={inp} placeholder="Terms of service, return policy, payment instructions..." />
                     </div>
                 </div>
             </form>

@@ -5,8 +5,7 @@
 
 const express = require('express');
 const router = express.Router();
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../db');
 
 // ── GET / ─────────────────────────────────────────────────────────────────────
 router.get('/', async (req, res) => {
@@ -14,6 +13,11 @@ router.get('/', async (req, res) => {
         const { type, clientId, startDate, endDate } = req.query;
 
         const where = {};
+        const firmParam = req.query.firmId || req.headers['x-firm-id'] || '1';
+        if (firmParam !== 'ALL') {
+            const fid = parseInt(firmParam);
+            where.OR = [{ firmId: fid }, { firmId: null }];
+        }
         if (type) where.type = type;
         if (clientId) where.clientId = parseInt(clientId);
         if (startDate || endDate) {
@@ -34,6 +38,7 @@ router.get('/', async (req, res) => {
                 },
                 invoice: { select: { id: true, invoiceNumber: true } },
                 purchaseBill: { select: { id: true, billNumber: true } },
+                firm: { select: { id: true, name: true, code: true } },
             },
             orderBy: { date: 'desc' },
         });

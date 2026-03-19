@@ -1,4 +1,5 @@
 "use client";
+import { toast } from "sonner";
 
 import { useState, useEffect } from 'react';
 import { API_BASE_URL, type Category } from '@/app/lib/api';
@@ -66,7 +67,7 @@ export default function CategoriesManager({ isOpen, onClose, onUpdate }: Categor
             await loadCategories();
             if (onUpdate) onUpdate();
         } catch (err) {
-            showAlert('Failed to create category', { type: 'error' });
+            toast.error('Failed to create category');
         }
     }
 
@@ -84,7 +85,7 @@ export default function CategoriesManager({ isOpen, onClose, onUpdate }: Categor
             await loadCategories();
             if (onUpdate) onUpdate();
         } catch (err) {
-            showAlert('Failed to update category', { type: 'error' });
+            toast.error('Failed to update category');
         }
     }
 
@@ -110,7 +111,7 @@ export default function CategoriesManager({ isOpen, onClose, onUpdate }: Categor
             await loadCategories();
             if (onUpdate) onUpdate();
         } catch (err: any) {
-            showAlert(err.message, { type: 'error' });
+            toast.error(err.message);
         }
     }
 
@@ -131,9 +132,9 @@ export default function CategoriesManager({ isOpen, onClose, onUpdate }: Categor
             setTargetId('');
             await loadCategories();
             if (onUpdate) onUpdate();
-            showAlert(`Moved transactions and deleted "${reassignData.name}" successfully.`, { type: 'success' });
+            toast.success(`Moved transactions and deleted "${reassignData.name}" successfully.`);
         } catch (err: any) {
-            showAlert('Merge failed: ' + err.message, { type: 'error' });
+            toast.error('Merge failed: ' + err.message);
         } finally {
             setIsMerging(false);
         }

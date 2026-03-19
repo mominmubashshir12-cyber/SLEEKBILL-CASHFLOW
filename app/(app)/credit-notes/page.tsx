@@ -1,8 +1,10 @@
 "use client";
+import { toast } from "sonner";
 
 import { useState, useEffect, useMemo } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/hooks/useSafeRouter";
 import { FileMinus, Plus, Search, X, Loader2, CheckCircle2, XCircle, Clock, ChevronDown } from "lucide-react";
+import { useFirm } from "@/contexts/FirmContext";
 
 const API = "http://localhost:3456/api";
 
@@ -27,7 +29,7 @@ const STATUS_META: Record<string, { label: string; cls: string }> = {
 
 const STATUS_TABS = ["ALL", "ACTIVE", "USED", "CANCELLED"] as const;
 
-const fmt2 = (n: number) => `₹${Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const fmt2 = (n: number) => `Rs. ${Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const fmtDate = (d: string) => new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 const cName = (n: CreditNote) => n.client?.companyName || n.client?.person?.name || "—";
 
@@ -79,6 +81,7 @@ function SearchableSelect<T extends { id: number }>({ items, value, onChange, pl
 
 export default function CreditNotesPage() {
     const router = useRouter();
+    const { currentFirm } = useFirm();
     const [notes, setNotes] = useState<CreditNote[]>([]);
     const [clients, setClients] = useState<Client[]>([]);
     const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -96,15 +99,15 @@ export default function CreditNotesPage() {
     const [fReason, setFReason] = useState("");
     const [fAmount, setFAmount] = useState("");
 
-    useEffect(() => { loadAll(); }, []);
+    useEffect(() => { if (currentFirm) loadAll(); }, [currentFirm]);
 
     async function loadAll() {
         try {
             setLoading(true);
             const [nRes, cRes, iRes] = await Promise.all([
-                fetch(`${API}/credit-notes`),
-                fetch(`${API}/clients`),
-                fetch(`${API}/invoices`),
+                fetch(`${API}/credit-notes?firmId=${currentFirm?.id}`),
+                fetch(`${API}/clients?firmId=${currentFirm?.id}`),
+                fetch(`${API}/invoices?firmId=${currentFirm?.id}`),
             ]);
             const [nData, cData, iData] = await Promise.all([nRes.json(), cRes.json(), iRes.json()]);
             setNotes(Array.isArray(nData) ? nData : []);
@@ -116,7 +119,7 @@ export default function CreditNotesPage() {
 
     async function openModal() {
         try {
-            const res = await fetch(`${API}/credit-notes/next-number`);
+            const res = await fetch(`${API}/credit-notes/next-number?firmId=${currentFirm?.id}`);
             const data = await res.json();
             setNextNum(data.nextNumber || "CN-0001");
         } catch { setNextNum("CN-0001"); }
@@ -132,8 +135,8 @@ export default function CreditNotesPage() {
 
     async function handleSave(e: React.FormEvent) {
         e.preventDefault();
-        if (!fClientId) { alert("Select a client"); return; }
-        if (!fAmount || isNaN(Number(fAmount))) { alert("Enter a valid amount"); return; }
+        if (!fClientId) { toast.error("Select a client"); return; }
+        if (!fAmount || isNaN(Number(fAmount))) { toast.error("Enter a valid amount"); return; }
         setSaving(true);
         try {
             const res = await fetch(`${API}/credit-notes`, {
@@ -145,12 +148,13 @@ export default function CreditNotesPage() {
                     invoiceId: fInvoiceId ? Number(fInvoiceId) : undefined,
                     reason: fReason || undefined,
                     totalAmount: Number(fAmount),
+                    firmId: currentFirm?.id,
                 }),
             });
             if (!res.ok) { const e = await res.json(); throw new Error(e.error || "Failed"); }
             await loadAll();
             setShowModal(false);
-        } catch (err: any) { alert(err.message); }
+        } catch (err: any) { toast.error(err.message); }
         finally { setSaving(false); }
     }
 
@@ -309,7 +313,7 @@ export default function CreditNotesPage() {
                                     disabled={!fClientId}
                                     placeholder={fClientId ? "Select invoice (optional)..." : "Select client first"}
                                     renderLabel={i => i.invoiceNumber}
-                                    renderOption={i => <div className="flex justify-between items-center w-full"><span className="font-mono font-bold text-text-primary">{i.invoiceNumber}</span><span className="text-rose-500 font-mono text-xs font-bold">Due: ₹{Number(i.balanceDue).toLocaleString("en-IN")}</span></div>} />
+                                    renderOption={i => <div className="flex justify-between items-center w-full"><span className="font-mono font-bold text-text-primary">{i.invoiceNumber}</span><span className="text-rose-500 font-mono text-xs font-bold">Due: Rs. {Number(i.balanceDue).toLocaleString("en-IN")}</span></div>} />
                             </div>
                             <div>
                                 <label className="block text-[10px] font-bold tracking-widest text-text-tertiary uppercase mb-1.5 pl-1">Reason</label>
@@ -317,7 +321,7 @@ export default function CreditNotesPage() {
                                     placeholder="e.g. Goods returned, Price adjustment..." className={inp} />
                             </div>
                             <div>
-                                <label className="block text-[10px] font-bold tracking-widest text-rose-500 uppercase mb-1.5 pl-1">Amount (₹) *</label>
+                                <label className="block text-[10px] font-bold tracking-widest text-rose-500 uppercase mb-1.5 pl-1">Amount (Rs. ) *</label>
                                 <input type="number" min="0.01" step="any" required value={fAmount}
                                     onChange={e => setFAmount(e.target.value)} placeholder="0.00" className="w-full px-4 py-3 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-500 text-2xl font-mono font-black focus:outline-none focus:border-rose-500 focus:bg-rose-500/20 transition-colors text-right" />
                             </div>

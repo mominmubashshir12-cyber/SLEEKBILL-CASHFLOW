@@ -1,7 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../db');
 
 // GET /api/invoices
 router.get('/', async (req, res) => {
@@ -9,15 +8,24 @@ router.get('/', async (req, res) => {
         const { status, clientId, startDate, endDate, search } = req.query;
 
         const where = {};
+        const firmParam = req.query.firmId || req.headers['x-firm-id'] || '1';
+        if (firmParam !== 'ALL') {
+            const fid = parseInt(firmParam);
+            // Include legacy rows where firmId is NULL
+            where.AND = [{ OR: [{ firmId: fid }, { firmId: null }] }];
+        }
         if (status) {
             where.status = status.includes(',') ? { in: status.split(',') } : status;
         }
         if (clientId) where.clientId = parseInt(clientId);
         if (search) {
-            where.OR = [
-                { invoiceNumber: { contains: search } },
-                { client: { companyName: { contains: search } } },
-            ];
+            if (!where.AND) where.AND = [];
+            where.AND.push({
+                OR: [
+                    { invoiceNumber: { contains: search } },
+                    { client: { companyName: { contains: search } } },
+                ]
+            });
         }
         if (startDate || endDate) {
             where.date = {};
@@ -30,7 +38,8 @@ router.get('/', async (req, res) => {
             include: {
                 client: { include: { person: true } },
                 items: { include: { product: true } },
-                _count: { select: { payments: true } }
+                _count: { select: { payments: true } },
+                firm: { select: { id: true, name: true, code: true } },
             },
             orderBy: { date: 'desc' }
         });
@@ -44,10 +53,12 @@ router.get('/', async (req, res) => {
 // GET /api/invoices/next-number
 router.get('/next-number', async (req, res) => {
     try {
-        const profile = await prisma.businessProfile.findUnique({ where: { id: 1 } });
-        const prefix = profile?.invoicePrefix || 'INV-';
+        const firmId = parseInt(req.query.firmId || req.headers['x-firm-id'] || '1');
+        const firm = await prisma.firm.findUnique({ where: { id: firmId } });
+        const prefix = firm?.invoicePrefix || 'INV-';
 
         const lastInvoice = await prisma.invoice.findFirst({
+            where: { OR: [{ firmId }, { firmId: null }] },
             orderBy: { id: 'desc' },
             select: { invoiceNumber: true }
         });
@@ -135,10 +146,13 @@ router.post('/', async (req, res) => {
         const roundOff = Math.round(totalAmount) - totalAmount;
         const grandTotal = Math.round(totalAmount);
 
+        const firmId = parseInt(req.body.firmId || req.headers['x-firm-id'] || '1');
+
         const invoice = await prisma.$transaction(async (tx) => {
             // Create invoice
             const inv = await tx.invoice.create({
                 data: {
+                    firmId,
                     invoiceNumber,
                     date: new Date(date),
                     dueDate: dueDate ? new Date(dueDate) : null,
@@ -172,6 +186,7 @@ router.post('/', async (req, res) => {
                     });
                     await tx.stockMovement.create({
                         data: {
+                            firmId,
                             productId: item.productId,
                             type: 'OUT',
                             quantity: -item.quantity,
@@ -208,6 +223,8 @@ router.post('/:id/record-payment', async (req, res) => {
         });
         if (!invoice) return res.status(404).json({ error: 'Invoice not found' });
 
+        const firmId = invoice.firmId || 1;
+
         const newPaid = invoice.amountPaid + amount;
         const newBalance = invoice.grandTotal - newPaid;
         const newStatus = newBalance <= 0 ? 'PAID' : 'PARTIALLY_PAID';
@@ -216,6 +233,7 @@ router.post('/:id/record-payment', async (req, res) => {
             // Create payment record
             const payment = await tx.payment.create({
                 data: {
+                    firmId,
                     date: new Date(date || new Date()),
                     amount,
                     clientId: invoice.clientId,
@@ -259,6 +277,7 @@ router.post('/:id/record-payment', async (req, res) => {
 
                 const transaction = await tx.transaction.create({
                     data: {
+                        firmId,
                         date: new Date(date || new Date()),
                         amount,
                         signedAmount: amount, // Positive for IN
@@ -286,6 +305,53 @@ router.post('/:id/record-payment', async (req, res) => {
     } catch (error) {
         console.error('Error recording payment:', error);
         res.status(500).json({ error: 'Failed to record payment' });
+    }
+});
+
+// DELETE /api/invoices/:id
+router.delete('/:id', async (req, res) => {
+    try {
+        const invoiceId = parseInt(req.params.id);
+
+        const invoice = await prisma.invoice.findUnique({
+            where: { id: invoiceId },
+            include: { items: true }
+        });
+
+        if (!invoice) return res.status(404).json({ error: 'Invoice not found' });
+
+        await prisma.$transaction(async (tx) => {
+            // Restore product stock (increase for deleted sales)
+            for (const item of invoice.items) {
+                if (item.productId) {
+                    await tx.product.update({
+                        where: { id: item.productId },
+                        data: { currentStock: { increment: item.quantity } }
+                    });
+                    await tx.stockMovement.create({
+                        data: {
+                            firmId: invoice.firmId,
+                            productId: item.productId,
+                            type: 'IN', // Reverted OUT
+                            quantity: item.quantity,
+                            reference: invoice.invoiceNumber,
+                            referenceId: invoice.id,
+                            note: `Stock restored due to deleted Invoice ${invoice.invoiceNumber}`
+                        }
+                    });
+                }
+            }
+
+            // Delete the invoice (cascade deletes items)
+            await tx.invoice.delete({
+                where: { id: invoiceId }
+            });
+        });
+
+        res.json({ success: true });
+    } catch (error) {
+        console.error('Error deleting invoice:', error);
+        res.status(500).json({ error: 'Failed to delete invoice' });
     }
 });
 

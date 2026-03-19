@@ -1,8 +1,10 @@
 "use client";
 
 import { useState, useEffect, use } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useRouter } from "@/hooks/useSafeRouter";;
 import { ArrowLeft, Truck, Clock, PackageCheck, FileText, Loader2, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
 
 const API = "http://localhost:3456/api";
 
@@ -94,7 +96,7 @@ export default function ChallanDetailView({ id }: { id: string }) {
             if (!res.ok) { const e = await res.json(); throw new Error(e.error || "Failed"); }
             const { invoice } = await res.json();
             router.push(`/invoices/${invoice.id}`);
-        } catch (err: any) { alert(err.message); setConverting(false); }
+        } catch (err: any) { toast.error(err.message); setConverting(false); }
     }
 
     if (loading) return (
@@ -177,7 +179,7 @@ export default function ChallanDetailView({ id }: { id: string }) {
                             <span className="text-text-primary font-bold">{clientName(challan)}</span>. You can update pricing on the invoice.
                         </p>
                         <div className="bg-teal-500/10 border border-teal-500/20 rounded-xl p-4 text-sm text-teal-500">
-                            <span className="font-bold">{challan.items.length} item{challan.items.length !== 1 ? "s" : ""}</span> will be copied with ₹0 pricing — fill in rates on the invoice.
+                            <span className="font-bold">{challan.items.length} item{challan.items.length !== 1 ? "s" : ""}</span> will be copied with Rs. 0 pricing — fill in rates on the invoice.
                         </div>
                         <div className="grid grid-cols-2 gap-4">
                             <div>

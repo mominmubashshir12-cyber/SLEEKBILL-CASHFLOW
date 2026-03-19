@@ -1,4 +1,5 @@
 "use client";
+import { toast } from "sonner";
 
 import { useState } from 'react';
 import { API_BASE_URL } from '@/app/lib/api';
@@ -36,10 +37,10 @@ export default function SettingsBackup() {
                 throw new Error(data.error || 'Restore failed');
             }
 
-            await showAlert("Restore successful! The application will reload.", { type: "success" });
+            await toast.success( "Restore successful! The application will reload.");
             window.location.reload();
         } catch (err: any) {
-            showAlert(err.message, { type: "error" });
+            toast.error( err.message);
         } finally {
             setRestoring(false);
             e.target.value = '';

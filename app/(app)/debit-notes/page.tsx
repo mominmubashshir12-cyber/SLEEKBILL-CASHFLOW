@@ -1,9 +1,11 @@
 "use client";
+import { toast } from "sonner";
 
 import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/hooks/useSafeRouter";
 import { FilePlus, Plus, Search, X, Loader2, CheckCircle2, Clock, ChevronDown } from "lucide-react";
+import { useFirm } from "@/contexts/FirmContext";
 
 const API = "http://localhost:3456/api";
 
@@ -28,7 +30,7 @@ const STATUS_META: Record<string, { label: string; cls: string }> = {
 
 const STATUS_TABS = ["ALL", "ACTIVE", "USED", "CANCELLED"] as const;
 
-const fmt2 = (n: number) => `₹${Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const fmt2 = (n: number) => `Rs. ${Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const fmtDate = (d: string) => new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 const vName = (n: DebitNote) => n.client?.companyName || n.client?.person?.name || "—";
 
@@ -80,6 +82,7 @@ function SearchableSelect<T extends { id: number }>({ items, value, onChange, pl
 
 export default function DebitNotesPage() {
     const router = useRouter();
+    const { currentFirm, isFirmsLoading } = useFirm();
     const [notes, setNotes] = useState<DebitNote[]>([]);
     const [clients, setClients] = useState<Client[]>([]);
     const [bills, setBills] = useState<PurchaseBill[]>([]);
@@ -99,15 +102,21 @@ export default function DebitNotesPage() {
     const [fReason, setFReason] = useState("");
     const [fAmount, setFAmount] = useState("");
 
-    useEffect(() => { loadAll(); }, []);
+    useEffect(() => {
+        if (currentFirm) {
+            loadAll();
+        } else if (!isFirmsLoading) {
+            setLoading(false);
+        }
+    }, [currentFirm, isFirmsLoading]);
 
     async function loadAll() {
         try {
             setLoading(true);
             const [nRes, cRes, bRes] = await Promise.all([
-                fetch(`${API}/debit-notes`),
-                fetch(`${API}/clients`),
-                fetch(`${API}/purchase-bills`),
+                fetch(`${API}/debit-notes?firmId=${currentFirm?.id}`),
+                fetch(`${API}/clients?firmId=${currentFirm?.id}`),
+                fetch(`${API}/purchase-bills?firmId=${currentFirm?.id}`),
             ]);
             const [nData, cData, bData] = await Promise.all([nRes.json(), cRes.json(), bRes.json()]);
             setNotes(Array.isArray(nData) ? nData : []);
@@ -119,7 +128,7 @@ export default function DebitNotesPage() {
 
     async function openModal() {
         try {
-            const res = await fetch(`${API}/debit-notes/next-number`);
+            const res = await fetch(`${API}/debit-notes/next-number?firmId=${currentFirm?.id}`);
             const data = await res.json();
             setNextNum(data.nextNumber || "DN-0001");
         } catch { setNextNum("DN-0001"); }
@@ -149,8 +158,8 @@ export default function DebitNotesPage() {
 
     async function handleSave(e: React.FormEvent) {
         e.preventDefault();
-        if (!fClientId) { alert("Select a vendor"); return; }
-        if (!fAmount || isNaN(Number(fAmount))) { alert("Enter a valid amount"); return; }
+        if (!fClientId) { toast.error("Select a vendor"); return; }
+        if (!fAmount || isNaN(Number(fAmount))) { toast.error("Enter a valid amount"); return; }
         setSaving(true);
         try {
             const res = await fetch(`${API}/debit-notes`, {
@@ -162,12 +171,13 @@ export default function DebitNotesPage() {
                     purchaseBillId: fBillId ? Number(fBillId) : undefined,
                     reason: fReason || undefined,
                     totalAmount: Number(fAmount),
+                    firmId: currentFirm?.id,
                 }),
             });
             if (!res.ok) { const e = await res.json(); throw new Error(e.error || "Failed"); }
             await loadAll();
             setShowModal(false);
-        } catch (err: any) { alert(err.message); }
+        } catch (err: any) { toast.error(err.message); }
         finally { setSaving(false); }
     }
 
@@ -354,7 +364,7 @@ export default function DebitNotesPage() {
                                     disabled={!fClientId}
                                     placeholder={fClientId ? "Select bill (optional)..." : "Select vendor first"}
                                     renderLabel={b => b.billNumber}
-                                    renderOption={b => <div className="flex justify-between items-center w-full"><span className="font-mono font-bold text-text-primary">{b.billNumber}</span><span className="text-amber-500 font-mono text-xs font-bold">Due: ₹{Number(b.balanceDue).toLocaleString("en-IN")}</span></div>} />
+                                    renderOption={b => <div className="flex justify-between items-center w-full"><span className="font-mono font-bold text-text-primary">{b.billNumber}</span><span className="text-amber-500 font-mono text-xs font-bold">Due: Rs. {Number(b.balanceDue).toLocaleString("en-IN")}</span></div>} />
                             </div>
                             <div>
                                 <label className="block text-[10px] font-bold tracking-widest text-text-tertiary uppercase mb-1.5 pl-1">Reason</label>
@@ -362,7 +372,7 @@ export default function DebitNotesPage() {
                                     placeholder="e.g. Goods returned, Short supply..." className={inp} />
                             </div>
                             <div>
-                                <label className="block text-[10px] font-bold tracking-widest text-amber-500 uppercase mb-1.5 pl-1">Amount (₹) *</label>
+                                <label className="block text-[10px] font-bold tracking-widest text-amber-500 uppercase mb-1.5 pl-1">Amount (Rs. ) *</label>
                                 <input type="number" min="0.01" step="any" required value={fAmount}
                                     onChange={e => setFAmount(e.target.value)} placeholder="0.00" className="w-full px-4 py-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-500 text-2xl font-mono font-black focus:outline-none focus:border-amber-500 focus:bg-amber-500/20 transition-colors text-right" />
                             </div>

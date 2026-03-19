@@ -8,8 +8,7 @@
 
 const express = require('express');
 const router = express.Router();
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../db');
 
 // ── Auto-migration ────────────────────────────────────────────────────────────
 let tablesReady = false;
@@ -98,10 +97,10 @@ async function fetchChallanById(id) {
     };
 }
 
-async function getNextChallanNumber() {
-    const profile = await prisma.businessProfile.findUnique({ where: { id: 1 } });
-    const prefix = profile?.challanPrefix || 'DC-';
-    const last = await prisma.$queryRaw`SELECT challanNumber FROM DeliveryChallan ORDER BY id DESC LIMIT 1`;
+async function getNextChallanNumber(firmId = 1) {
+    const firm = await prisma.firm.findUnique({ where: { id: firmId } });
+    const prefix = firm?.challanPrefix || 'DC-';
+    const last = await prisma.$queryRawUnsafe(`SELECT challanNumber FROM DeliveryChallan WHERE (firmId = ? OR firmId IS NULL) ORDER BY id DESC LIMIT 1`, firmId);
     let nextNum = 1;
     if (last.length) {
         const match = last[0].challanNumber.match(/(\d+)$/);
@@ -114,7 +113,8 @@ async function getNextChallanNumber() {
 router.get('/next-number', async (req, res) => {
     try {
         await ensureTables();
-        res.json({ nextNumber: await getNextChallanNumber() });
+        const firmId = parseInt(req.query.firmId || req.headers['x-firm-id'] || '1');
+        res.json({ nextNumber: await getNextChallanNumber(firmId) });
     } catch (e) {
         res.json({ nextNumber: 'DC-0001' });
     }
@@ -126,8 +126,9 @@ router.get('/', async (req, res) => {
         await ensureTables();
         const { status, search } = req.query;
 
-        let where = '1=1';
-        const args = [];
+        const firmId = parseInt(req.query.firmId || req.headers['x-firm-id'] || '1');
+        let where = '(dc.firmId = ? OR dc.firmId IS NULL)';
+        const args = [firmId];
         if (status) { where += ' AND dc.status = ?'; args.push(status); }
         if (search) {
             where += ' AND (dc.challanNumber LIKE ? OR c.companyName LIKE ? OR p.name LIKE ?)';
@@ -181,13 +182,14 @@ router.post('/', async (req, res) => {
         if (!clientId) return res.status(400).json({ error: 'clientId is required' });
         if (!items?.length) return res.status(400).json({ error: 'At least one item is required' });
 
-        const num = challanNumber || await getNextChallanNumber();
+        const firmId = parseInt(req.body.firmId || req.headers['x-firm-id'] || '1');
+        const num = challanNumber || await getNextChallanNumber(firmId);
         const now = new Date().toISOString();
 
         await prisma.$executeRawUnsafe(`
             INSERT INTO "DeliveryChallan"
-              (challanNumber, date, clientId, status, notes, vehicleNo, transporterName, createdAt, updatedAt)
-            VALUES (?, ?, ?, 'PENDING', ?, ?, ?, ?, ?)
+              (challanNumber, date, clientId, status, notes, vehicleNo, transporterName, firmId, createdAt, updatedAt)
+            VALUES (?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?)
         `,
             num,
             date ? new Date(date).toISOString() : now,
@@ -195,6 +197,7 @@ router.post('/', async (req, res) => {
             notes || null,
             vehicleNo || null,
             transporterName || null,
+            firmId,
             now, now
         );
 
@@ -248,10 +251,15 @@ router.post('/:id/convert', async (req, res) => {
 
         const { date, dueDate, placeOfSupply } = req.body;
 
-        // Get next invoice number
-        const profile = await prisma.businessProfile.findUnique({ where: { id: 1 } });
-        const invPrefix = profile?.invoicePrefix || 'INV-';
-        const lastInv = await prisma.invoice.findFirst({ orderBy: { id: 'desc' }, select: { invoiceNumber: true } });
+        // Get next invoice number for this firm
+        const firmId = challan.firmId || 1;
+        const firm = await prisma.firm.findUnique({ where: { id: firmId } });
+        const invPrefix = firm?.invoicePrefix || 'INV-';
+        const lastInv = await prisma.invoice.findFirst({
+            where: { OR: [{ firmId }, { firmId: null }] },
+            orderBy: { id: 'desc' },
+            select: { invoiceNumber: true }
+        });
         let nextInvNum = 1;
         if (lastInv) {
             const m = lastInv.invoiceNumber.match(/(\d+)$/);
@@ -262,6 +270,7 @@ router.post('/:id/convert', async (req, res) => {
         // Create invoice with items (no pricing — rate = 0, totals = 0)
         const invoice = await prisma.invoice.create({
             data: {
+                firmId,
                 invoiceNumber,
                 date: date ? new Date(date) : new Date(),
                 dueDate: dueDate ? new Date(dueDate) : null,

@@ -1,7 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../db');
 
 // GET /api/products - List all products
 router.get('/', async (req, res) => {
@@ -136,7 +135,8 @@ router.post('/', async (req, res) => {
                     type: 'IN',
                     quantity: openingStock,
                     reference: 'Opening Stock',
-                    note: 'Initial opening stock'
+                    note: 'Initial opening stock',
+                    firmId: req.body.firmId || 1
                 }
             });
         }

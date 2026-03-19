@@ -1,8 +1,10 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/hooks/useSafeRouter";
 import { ArrowLeft, Plus, Trash2, Save, Loader2, Search, ChevronDown } from "lucide-react";
+import { toast } from "sonner";
+import { useFirm } from "@/contexts/FirmContext";
 
 const API = "http://localhost:3456/api";
 
@@ -58,6 +60,7 @@ const UNITS = ["Pcs", "Kg", "L", "m", "Box", "Set", "Bundle", "Nos"];
 
 export default function NewDeliveryChallanPage() {
     const router = useRouter();
+    const { currentFirm, isFirmsLoading } = useFirm();
     const [clients, setClients] = useState<Client[]>([]);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -72,14 +75,20 @@ export default function NewDeliveryChallanPage() {
     const newItem = (): LineItem => ({ _key: Date.now() + Math.random(), description: "", quantity: 1, unit: "Pcs" });
     const [items, setItems] = useState<LineItem[]>([newItem()]);
 
-    useEffect(() => { loadDeps(); }, []);
+    useEffect(() => {
+        if (currentFirm) {
+            loadDeps();
+        } else if (!isFirmsLoading) {
+            setLoading(false);
+        }
+    }, [currentFirm, isFirmsLoading]);
 
     async function loadDeps() {
         try {
             setLoading(true);
             const [cRes, nRes] = await Promise.all([
-                fetch(`${API}/clients`),
-                fetch(`${API}/delivery-challans/next-number`),
+                fetch(`${API}/clients?firmId=${currentFirm?.id}`),
+                fetch(`${API}/delivery-challans/next-number?firmId=${currentFirm?.id}`),
             ]);
             const [cData, nData] = await Promise.all([cRes.json(), nRes.json()]);
             setClients(Array.isArray(cData) ? cData.filter((c: Client) => c.type === "CUSTOMER" || c.type === "BOTH") : []);
@@ -97,8 +106,8 @@ export default function NewDeliveryChallanPage() {
 
     async function handleSubmit(e: React.FormEvent) {
         e.preventDefault();
-        if (!clientId) { alert("Please select a client"); return; }
-        if (!items.some(i => i.description.trim())) { alert("Please add at least one item"); return; }
+        if (!clientId) { toast.error("Please select a client"); return; }
+        if (!items.some(i => i.description.trim())) { toast.error("Please add at least one item"); return; }
         setSaving(true);
         try {
             const res = await fetch(`${API}/delivery-challans`, {
@@ -108,7 +117,7 @@ export default function NewDeliveryChallanPage() {
                     challanNumber, date, clientId: Number(clientId),
                     vehicleNo: vehicleNo || undefined,
                     transporterName: transporterName || undefined,
-                    notes: notes || undefined,
+                    notes: notes || undefined, firmId: currentFirm?.id,
                     items: items.filter(i => i.description.trim()).map(i => ({
                         description: i.description, quantity: Number(i.quantity), unit: i.unit || undefined,
                     })),
@@ -116,8 +125,9 @@ export default function NewDeliveryChallanPage() {
             });
             if (!res.ok) { const e = await res.json(); throw new Error(e.error || "Failed"); }
             const data = await res.json();
-            router.push(`/delivery-challans/${data.id}`);
-        } catch (err: any) { alert(err.message); }
+            toast.success("Delivery Challan created successfully!");
+            router.push(`/delivery-challans/`);
+        } catch (err: any) { toast.error(err.message); }
         finally { setSaving(false); }
     }
 

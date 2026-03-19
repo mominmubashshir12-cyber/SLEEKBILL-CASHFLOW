@@ -1,17 +1,22 @@
 const express = require('express');
 const router = express.Router();
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../db');
 
 // GET /api/insights/full
 router.get('/full', async (req, res) => {
     try {
         const now = new Date();
-        const twelveMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 11, 1);
+        const twelveMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 35, 1);
+
+        const firmId = parseInt(req.query.firmId || req.headers['x-firm-id'] || '1');
+        console.log('[insights] Using DATABASE_URL:', process.env.DATABASE_URL);
+
+        // Accept both firmId=N AND firmId IS NULL (legacy pre-firm data)
+        const firmWhere = { OR: [{ firmId }, { firmId: null }] };
 
         const results = await Promise.allSettled([
             prisma.invoice.findMany({
-                where: { date: { gte: twelveMonthsAgo } },
+                where: { date: { gte: twelveMonthsAgo }, ...firmWhere },
                 include: {
                     client: { select: { id: true, companyName: true, person: { select: { name: true } } } },
                     items: { include: { product: { select: { id: true, name: true, currentStock: true, purchasePrice: true } } } },
@@ -20,7 +25,7 @@ router.get('/full', async (req, res) => {
                 orderBy: { date: 'desc' }
             }),
             prisma.purchaseBill.findMany({
-                where: { date: { gte: twelveMonthsAgo } },
+                where: { date: { gte: twelveMonthsAgo }, ...firmWhere },
                 include: {
                     client: { select: { id: true, companyName: true, person: { select: { name: true } } } }
                 },
@@ -28,7 +33,7 @@ router.get('/full', async (req, res) => {
             }),
             prisma.product.findMany({ where: { isActive: true } }),
             prisma.transaction.findMany({
-                where: { date: { gte: twelveMonthsAgo } },
+                where: { date: { gte: twelveMonthsAgo }, ...firmWhere },
                 include: { txType: { select: { direction: true } } },
                 orderBy: { date: 'desc' }
             })
@@ -41,9 +46,11 @@ router.get('/full', async (req, res) => {
 
         // Log errors if any
         results.forEach((res, idx) => {
+            const names = ['Invoices', 'PurchaseBills', 'Products', 'Transactions'];
             if (res.status === 'rejected') {
-                const names = ['Invoices', 'PurchaseBills', 'Products', 'Transactions'];
-                console.error(`Insights fetch error (${names[idx]}):`, res.reason);
+                console.error(`[insights] fetch error (${names[idx]}):`, res.reason);
+            } else {
+                console.log(`[insights] fetch success (${names[idx]}): ${res.value.length} items`);
             }
         });
 

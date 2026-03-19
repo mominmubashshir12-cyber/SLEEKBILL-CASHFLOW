@@ -2,12 +2,15 @@ const express = require('express');
 const router = express.Router();
 const multer = require('multer');
 const XLSX = require('xlsx');
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../db');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 
-const uploadDir = path.join(__dirname, '..', 'uploads');
+// Use a writable directory for uploads — __dirname is read-only inside PKG snapshots
+const uploadDir = process.pkg
+    ? path.join(os.tmpdir(), 'horizon-cashflow-uploads')
+    : path.join(__dirname, '..', 'uploads');
 if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
 
 const upload = multer({ dest: uploadDir, limits: { fileSize: 50 * 1024 * 1024 } });
@@ -47,31 +50,33 @@ router.post('/sleekbill', upload.single('file'), async (req, res) => {
 
         console.log(`Import: Sheet="${sheetName}", FirstCell="${firstCell}", Cols=${colCount}, Headers=${headers.slice(0, 5).join('|')}`);
 
+        const firmId = parseInt(req.body.firmId || req.headers['x-firm-id'] || '1');
+
         // ---- DETECTION ORDER MATTERS! More specific checks first ----
 
         // 1. Invoices Export: "Client Name" + has "Invoice Number" column + 30+ cols
         if (firstCell === 'Client Name' && hasInvoiceNumber && colCount >= 20) {
             console.log('Detected: INVOICES EXPORT (full invoice data)');
             importType = 'INVOICES';
-            result = await parseInvoicesExport(rows);
+            result = await parseInvoicesExport(rows, firmId);
         }
         // 2. Bills/Purchase Bills Export: "Vendor Name" + (has bill number OR 20+ cols)
         else if (firstCell === 'Vendor Name' && (hasBillNumber || colCount >= 20)) {
             console.log('Detected: BILLS EXPORT (purchase bills)');
             importType = 'PURCHASE_BILLS';
-            result = await parseBillsExport(rows);
+            result = await parseBillsExport(rows, firmId);
         }
         // 3. Expenses Export: "Vendor Name" + has "Expense Number" column
         else if (firstCell === 'Vendor Name' && hasExpenseNumber) {
             console.log('Detected: EXPENSES EXPORT');
             importType = 'EXPENSES';
-            result = await parseExpensesExport(rows);
+            result = await parseExpensesExport(rows, firmId);
         }
         // 4. Payments Export: "Date" + "Payment Number"
         else if (firstCell === 'Date' && hasPaymentNumber) {
             console.log('Detected: PAYMENTS EXPORT');
             importType = 'PAYMENTS';
-            result = await parsePaymentsExport(rows);
+            result = await parsePaymentsExport(rows, firmId);
         }
         // 5. Items Export: "Product Name" or "Item Name" as first header
         else if (firstCell === 'Product Name' || firstCell === 'Item Name') {
@@ -103,7 +108,7 @@ router.post('/sleekbill', upload.single('file'), async (req, res) => {
             if (hasAccounts) {
                 console.log('Detected: INVENTORY & SALES EXPORT');
                 importType = 'INVENTORY_SALES';
-                result = await parseSalesExport(rows);
+                result = await parseSalesExport(rows, firmId);
             } else {
                 fs.unlinkSync(req.file.path);
                 return res.status(400).json({
@@ -124,6 +129,7 @@ router.post('/sleekbill', upload.single('file'), async (req, res) => {
                     errors: result.errorList ? result.errorList.length : 0,
                     errorLog: result.errorList?.length > 0 ? JSON.stringify(result.errorList.slice(0, 100)) : null,
                     status: 'COMPLETED',
+                    firmId,
                 }
             });
         } catch (logErr) { console.error('Import log save failed:', logErr.message); }
@@ -143,7 +149,7 @@ router.post('/sleekbill', upload.single('file'), async (req, res) => {
 // PARSER: Invoices Export (Full invoice data with amounts, taxes, status)
 // Headers: Client Name(0) | Client GSTIN(1) | Invoice Number(2) | Creator(3) | Phone(4) | Email(5) | City(6) | State(7) | PO#(8) | PO Date(9) | Issue Date(10) | Due Date(11) | Payment Mode(12) | FY(13) | Currency(14) | Amount(15) | Tax(16) | Total(17) | Status(18) | Amount Paid(19) | Balance(20) | Dr/Cr(21) | Date Of Payment(22) | Type(23) | Notes(24) | Payments(25) | Discount(26) | TDS(27) | TCS(28) | CGST(29) | SGST(30) | IGST(31) | Cess(32)
 // ============================================
-async function parseInvoicesExport(rows) {
+async function parseInvoicesExport(rows, firmId) {
     const errorList = [];
     let created = 0, updated = 0, skipped = 0;
     const dataRows = rows.slice(1).filter(r => String(r[2] || '').trim()); // Must have Invoice Number
@@ -203,6 +209,7 @@ async function parseInvoicesExport(rows) {
 
                 await tx.invoice.create({
                     data: {
+                        firmId,
                         invoiceNumber,
                         date: parseFlexDate(issueDate),
                         dueDate: dueDate ? parseFlexDate(dueDate) : null,
@@ -237,7 +244,7 @@ async function parseInvoicesExport(rows) {
 // PARSER: Bills Export (Purchase Bills with full data)
 // Headers: Vendor Name(0) | Vendor GSTIN(1) | Phone(2) | Email(3) | City(4) | State(5) | Bill Number(6) | Issue Date(7) | Due Date(8) | FY(9) | PO#(10) | PO Date(11) | Invoice#(12) | Currency(13) | Amount(14) | Tax(15) | Total(16) | Status(17) | Amount Paid(18) | Date Of Payment(19) | Type(20) | Notes(21) | Payments(22) | Discount(23) | TDS(24) | TCS(25) | CGST(26) | SGST(27) | IGST(28) | Cess(29)
 // ============================================
-async function parseBillsExport(rows) {
+async function parseBillsExport(rows, firmId) {
     const errorList = [];
     let created = 0, updated = 0, skipped = 0;
     const dataRows = rows.slice(1).filter(r => {
@@ -300,6 +307,7 @@ async function parseBillsExport(rows) {
 
                 await tx.purchaseBill.create({
                     data: {
+                        firmId,
                         billNumber,
                         vendorBillNo: billNumber,
                         date: parseFlexDate(issueDate),
@@ -334,7 +342,7 @@ async function parseBillsExport(rows) {
 // PARSER: Expenses Export
 // Headers: Vendor Name(0) | GSTIN(1) | Phone(2) | Email(3) | City(4) | State(5) | Expense Number(6) | Category(7) | Date(8) | FY(9) | Currency(10) | Amount(11) | Tax(12) | Total(13) | Type(14) | CGST(15) | SGST(16) | IGST(17)
 // ============================================
-async function parseExpensesExport(rows) {
+async function parseExpensesExport(rows, firmId) {
     const errorList = [];
     let created = 0, skipped = 0;
     const dataRows = rows.slice(1).filter(r => String(r[6] || '').trim());
@@ -367,6 +375,7 @@ async function parseExpensesExport(rows) {
 
                 await tx.transaction.create({
                     data: {
+                        firmId,
                         date: parseFlexDate(dateStr),
                         amount: total,
                         signedAmount: -total,
@@ -392,7 +401,7 @@ async function parseExpensesExport(rows) {
 // ============================================
 // PARSER: Payments Export
 // ============================================
-async function parsePaymentsExport(rows) {
+async function parsePaymentsExport(rows, firmId) {
     const errorList = [];
     let created = 0, skipped = 0;
     const dataRows = rows.slice(1);
@@ -446,6 +455,7 @@ async function parsePaymentsExport(rows) {
 
                 await tx.payment.create({
                     data: {
+                        firmId,
                         date, amount,
                         clientId: client ? client.id : null,
                         invoiceId: invoice ? invoice.id : null,
@@ -489,6 +499,7 @@ async function parsePaymentsExport(rows) {
 
                     await tx.transaction.create({
                         data: {
+                            firmId,
                             date, amount,
                             signedAmount: isReceived ? amount : -amount,
                             txTypeId: txType.id,
@@ -698,7 +709,7 @@ async function parseSalesByProductExport(rows) {
 // ============================================
 // PARSER: Inventory & Sales Export (Account-grouped)
 // ============================================
-async function parseSalesExport(rows) {
+async function parseSalesExport(rows, firmId) {
     const errorList = [];
     let imported = 0, skipped = 0;
     const accounts = [];
@@ -753,7 +764,7 @@ async function parseSalesExport(rows) {
                             invoiceItems.push({ productId: product.id, description: item.description, sku: item.sku, quantity: item.quantity, unit: item.unit, rate: item.rate, amount: item.amount, taxableAmount: item.amount, totalAmount: item.amount, sortOrder: invoiceItems.length });
                         }
                         const totalAmount = invoiceItems.reduce((s, i) => s + i.amount, 0);
-                        await tx.invoice.create({ data: { invoiceNumber: inv.docNo, date: inv.date, clientId: client.id, subtotal: totalAmount, taxableAmount: totalAmount, totalAmount, grandTotal: Math.round(totalAmount), balanceDue: Math.round(totalAmount), status: 'UNPAID', notes: 'Imported from SleekBill', items: { create: invoiceItems } } });
+                        await tx.invoice.create({ data: { firmId, invoiceNumber: inv.docNo, date: inv.date, clientId: client.id, subtotal: totalAmount, taxableAmount: totalAmount, totalAmount, grandTotal: Math.round(totalAmount), balanceDue: Math.round(totalAmount), status: 'UNPAID', notes: 'Imported from SleekBill', items: { create: invoiceItems } } });
                         invoiceCount++; imported++;
                     } catch (e) { errorList.push(`Invoice ${inv.docNo}: ${e.message}`); skipped++; }
                 }
@@ -789,7 +800,13 @@ function mapPaymentMethod(method) {
 }
 
 router.get('/logs', async (req, res) => {
-    try { res.json(await prisma.importLog.findMany({ orderBy: { createdAt: 'desc' } })); }
+    try {
+        const firmId = parseInt(req.query.firmId || req.headers['x-firm-id'] || '1');
+        res.json(await prisma.importLog.findMany({
+            where: { firmId },
+            orderBy: { createdAt: 'desc' }
+        }));
+    }
     catch (e) { res.status(500).json({ error: 'Failed to fetch logs' }); }
 });
 

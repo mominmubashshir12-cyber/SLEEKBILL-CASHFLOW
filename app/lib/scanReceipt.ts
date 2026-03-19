@@ -47,7 +47,7 @@ export async function scanReceipt(
 
 /**
  * Preprocess image: Grayscale + Thresholding (Binarization)
- * This helps Tesseract distinguish symbols like ₹ from numbers like 2
+ * This helps Tesseract distinguish symbols like Rs.  from numbers like 2
  */
 function preprocessImage(file: File): Promise<Blob | File> {
     return new Promise((resolve) => {
@@ -107,14 +107,14 @@ function preprocessImage(file: File): Promise<Blob | File> {
 
 /**
  * Extract monetary amount from text
- * Supports: ₹500, Rs.500, Rs 500, 500.00, INR 500
+ * Supports: Rs. 500, Rs.500, Rs 500, 500.00, INR 500
  */
 function extractAmount(text: string): number | null {
     const patterns = [
         // 0. Total keywords (Highest priority)
-        /(?:total|grand\s*total|net\s*amount|payable|paid)[:\s]*[₹Rs\.INR]*\s*(\d{1,3}(?:,\d{3})*(?:\.\d{2})?)/gi,
-        // 1. ₹ symbol with number
-        /₹\s*(\d{1,3}(?:,\d{3})*(?:\.\d{2})?)/gi,
+        /(?:total|grand\s*total|net\s*amount|payable|paid)[:\s]*[Rs. Rs\.INR]*\s*(\d{1,3}(?:,\d{3})*(?:\.\d{2})?)/gi,
+        // 1. Rs.  symbol with number
+        /Rs. \s*(\d{1,3}(?:,\d{3})*(?:\.\d{2})?)/gi,
         // 2. Rs. or Rs with number
         /Rs\.?\s*(\d{1,3}(?:,\d{3})*(?:\.\d{2})?)/gi,
         // 3. INR with number
@@ -259,7 +259,7 @@ function extractDescription(text: string): string | null {
     const isGarbage = (line: string) => {
         if (line.length < 3) return true;
         // Check if just amount/currency
-        if (/^[₹$€£\d,.\s]+$/.test(line)) return true; // Just symbols and numbers
+        if (/^[Rs. $€£\d,.\s]+$/.test(line)) return true; // Just symbols and numbers
         if (ignorePatterns.some(p => p.test(line))) return true;
         return false;
     };

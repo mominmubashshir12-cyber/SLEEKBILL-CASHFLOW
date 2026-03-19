@@ -1,11 +1,13 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
+import { useRouter } from "@/hooks/useSafeRouter";;
 import { fetchPurchaseBill, recordPurchaseBillPayment } from "../../../lib/api";
 import { ArrowLeft, ShoppingCart, CheckCircle2, IndianRupee, Download } from "lucide-react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import { toast } from "sonner";
 
 export default function PurchaseBillDetailView({ id: idProp }: { id: string }) {
     const router = useRouter();
@@ -41,7 +43,7 @@ export default function PurchaseBillDetailView({ id: idProp }: { id: string }) {
     const handleRecordPayment = async (e: React.FormEvent) => {
         e.preventDefault();
         if (payAmount <= 0 || payAmount > bill.balanceDue) {
-            alert("Invalid payment amount.");
+            toast.error("Invalid payment amount.");
             return;
         }
         setRecording(true);
@@ -51,7 +53,7 @@ export default function PurchaseBillDetailView({ id: idProp }: { id: string }) {
             setShowPaymentModal(false);
             setPayRef(""); setPayNote("");
         } catch (err: any) {
-            alert(err.message);
+            toast.error(err.message);
         } finally {
             setRecording(false);
         }
@@ -81,7 +83,7 @@ export default function PurchaseBillDetailView({ id: idProp }: { id: string }) {
         doc.setTextColor(100, 100, 100);
         if (bill.client?.gstin) doc.text(`GSTIN: ${bill.client.gstin}`, 120, 44);
 
-        const R = "Rs.";
+        const R = "Rs. ";
         const tableBody = (bill.items || []).map((item: any) => {
             const gstAmt = (item.cgstAmount || 0) + (item.sgstAmount || 0) + (item.igstAmount || 0);
             return [
@@ -105,7 +107,7 @@ export default function PurchaseBillDetailView({ id: idProp }: { id: string }) {
 
         const finalY = (doc as any).lastAutoTable.finalY || 60;
         let y = finalY + 10;
-        const rx = 150, vx = 195;
+        const rx = 135, vx = 195;
         doc.setFontSize(10);
         doc.setTextColor(80, 80, 80);
         doc.text("Subtotal:", rx, y); doc.text(`${R}${bill.subtotal?.toFixed(2)}`, vx, y, { align: "right" }); y += 7;
@@ -125,6 +127,7 @@ export default function PurchaseBillDetailView({ id: idProp }: { id: string }) {
             doc.text(doc.splitTextToSize(bill.notes, 100), 14, y + 21);
         }
         doc.save(`PurchaseBill_${bill.billNumber}.pdf`);
+        toast.success("Purchase Bill PDF Downloaded Successfully");
     };
 
     const STATUS_STYLES: Record<string, string> = {
@@ -184,7 +187,7 @@ export default function PurchaseBillDetailView({ id: idProp }: { id: string }) {
                             </div>
                             <div className="sm:text-right">
                                 <h3 className="text-[10px] font-black text-text-tertiary uppercase tracking-widest mb-3">Amount Due</h3>
-                                <p className="text-3xl font-black font-mono text-amber-500">₹{bill.balanceDue?.toFixed(2)}</p>
+                                <p className="text-3xl font-black font-mono text-amber-500">Rs. {bill.balanceDue?.toFixed(2)}</p>
                                 {bill.dueDate && <p className="text-text-secondary text-sm font-medium mt-1">Due: {new Date(bill.dueDate).toLocaleDateString()}</p>}
                             </div>
                         </div>
@@ -212,12 +215,12 @@ export default function PurchaseBillDetailView({ id: idProp }: { id: string }) {
                                                     {item.product && <p className="text-[10px] font-bold tracking-widest uppercase mt-1 inline-block bg-emerald-500/10 text-emerald-500 px-2 py-0.5 rounded border border-emerald-500/20 shadow-sm">Stock added IN</p>}
                                                 </td>
                                                 <td className="p-4 align-top text-right font-mono text-text-secondary font-semibold text-sm">{item.quantity} {item.unit}</td>
-                                                <td className="p-4 align-top text-right font-mono text-text-secondary font-semibold text-sm">₹{item.rate?.toFixed(2)}</td>
+                                                <td className="p-4 align-top text-right font-mono text-text-secondary font-semibold text-sm">Rs. {item.rate?.toFixed(2)}</td>
                                                 <td className="p-4 align-top text-right leading-tight">
                                                     <div className="font-mono font-bold text-text-secondary text-sm">{item.gstRate || 0}%</div>
-                                                    <div className="font-mono font-medium text-text-tertiary text-xs">₹{gstAmt.toFixed(2)}</div>
+                                                    <div className="font-mono font-medium text-text-tertiary text-xs">Rs. {gstAmt.toFixed(2)}</div>
                                                 </td>
-                                                <td className="p-4 align-top text-right font-mono font-black text-text-primary text-sm tracking-tight">₹{item.totalAmount?.toFixed(2)}</td>
+                                                <td className="p-4 align-top text-right font-mono font-black text-text-primary text-sm tracking-tight">Rs. {item.totalAmount?.toFixed(2)}</td>
                                             </tr>
                                         );
                                     })}
@@ -230,24 +233,24 @@ export default function PurchaseBillDetailView({ id: idProp }: { id: string }) {
                             <div className="w-full max-w-xs bg-surface-highlight rounded-2xl p-6 border border-border-base space-y-3">
                                 <div className="flex justify-between text-sm">
                                     <span className="font-bold text-text-secondary">Subtotal</span>
-                                    <span className="font-mono font-bold tracking-tight text-text-primary">₹{bill.subtotal?.toFixed(2)}</span>
+                                    <span className="font-mono font-bold tracking-tight text-text-primary">Rs. {bill.subtotal?.toFixed(2)}</span>
                                 </div>
                                 {(bill.cgstAmount || 0) > 0 && (
                                     <div className="flex justify-between text-sm">
                                         <span className="font-bold text-text-tertiary">CGST</span>
-                                        <span className="font-mono font-semibold text-text-secondary">₹{bill.cgstAmount?.toFixed(2)}</span>
+                                        <span className="font-mono font-semibold text-text-secondary">Rs. {bill.cgstAmount?.toFixed(2)}</span>
                                     </div>
                                 )}
                                 {(bill.sgstAmount || 0) > 0 && (
                                     <div className="flex justify-between text-sm">
                                         <span className="font-bold text-text-tertiary">SGST</span>
-                                        <span className="font-mono font-semibold text-text-secondary">₹{bill.sgstAmount?.toFixed(2)}</span>
+                                        <span className="font-mono font-semibold text-text-secondary">Rs. {bill.sgstAmount?.toFixed(2)}</span>
                                     </div>
                                 )}
                                 <div className="h-px bg-border-base border-dashed my-2" />
                                 <div className="flex justify-between items-center">
                                     <span className="text-xs font-black tracking-widest text-text-tertiary uppercase">Grand Total</span>
-                                    <span className="text-2xl font-black font-mono tracking-tighter text-brand-primary">₹{bill.grandTotal?.toFixed(2)}</span>
+                                    <span className="text-2xl font-black font-mono tracking-tighter text-brand-primary">Rs. {bill.grandTotal?.toFixed(2)}</span>
                                 </div>
                             </div>
                         </div>
@@ -268,12 +271,12 @@ export default function PurchaseBillDetailView({ id: idProp }: { id: string }) {
                         <div className="space-y-5">
                             <div>
                                 <p className="text-[10px] font-bold text-text-tertiary uppercase tracking-widest mb-2">Total Paid</p>
-                                <p className="text-3xl font-black font-mono tracking-tight text-emerald-500">₹{(bill.amountPaid || 0).toFixed(2)}</p>
+                                <p className="text-3xl font-black font-mono tracking-tight text-emerald-500">Rs. {(bill.amountPaid || 0).toFixed(2)}</p>
                             </div>
                             <div className="w-full h-px bg-border-base border-dashed" />
                             <div>
                                 <p className="text-[10px] font-bold text-text-tertiary uppercase tracking-widest mb-2">Balance Due</p>
-                                <p className="text-3xl font-black font-mono tracking-tight text-amber-500">₹{(bill.balanceDue || 0).toFixed(2)}</p>
+                                <p className="text-3xl font-black font-mono tracking-tight text-amber-500">Rs. {(bill.balanceDue || 0).toFixed(2)}</p>
                             </div>
                             <div className="w-full bg-surface-highlight border border-border-base rounded-full h-2.5 overflow-hidden shadow-inner">
                                 <div className="bg-emerald-500 h-full rounded-full transition-all duration-500 shadow-md"
@@ -297,7 +300,7 @@ export default function PurchaseBillDetailView({ id: idProp }: { id: string }) {
                                         <div className="absolute -left-[5px] top-2 w-2 h-2 rounded-full bg-brand-primary" />
                                         <div className="flex justify-between items-start">
                                             <div>
-                                                <p className="font-black font-mono tracking-tight text-text-primary text-sm mb-1.5">₹{p.amount.toFixed(2)}</p>
+                                                <p className="font-black font-mono tracking-tight text-text-primary text-sm mb-1.5">Rs. {p.amount.toFixed(2)}</p>
                                                 <div className="flex items-center gap-2 mt-1">
                                                     <span className="text-[10px] uppercase tracking-widest bg-brand-primary/10 text-brand-primary font-bold px-2 py-0.5 rounded-md border border-brand-primary/20">{p.mode}</span>
                                                     <span className="text-xs font-semibold text-text-tertiary">{new Date(p.date).toLocaleDateString()}</span>
@@ -323,11 +326,11 @@ export default function PurchaseBillDetailView({ id: idProp }: { id: string }) {
                         <p className="text-xs font-bold text-text-tertiary mb-6">Creates a Cash Out transaction in your cashflow ledger</p>
                         <form onSubmit={handleRecordPayment} className="space-y-5">
                             <div>
-                                <label className="block text-[10px] font-black text-text-secondary uppercase tracking-widest mb-2">Amount (₹)</label>
+                                <label className="block text-[10px] font-black text-text-secondary uppercase tracking-widest mb-2">Amount (Rs. )</label>
                                 <input type="number" min="1" max={bill.balanceDue} step="0.01" value={payAmount}
                                     onChange={e => setPayAmount(Number(e.target.value))}
                                     className="w-full bg-surface-highlight border border-border-base rounded-xl px-4 py-3 text-2xl font-mono font-black text-text-primary focus:outline-none focus:bg-surface focus:border-brand-primary" required />
-                                <p className="text-[10px] font-bold tracking-widest text-text-tertiary mt-2 text-right">MAX: ₹{bill.balanceDue?.toFixed(2)}</p>
+                                <p className="text-[10px] font-bold tracking-widest text-text-tertiary mt-2 text-right">MAX: Rs. {bill.balanceDue?.toFixed(2)}</p>
                             </div>
                             <div>
                                 <label className="block text-[10px] font-black text-text-secondary uppercase tracking-widest mb-2">Payment Mode</label>

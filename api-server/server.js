@@ -6,19 +6,23 @@ const fs = require('fs');
 // --- Prisma Engine Path Resolution ---
 // Must run BEFORE any require('@prisma/client') calls (including inside route modules).
 if (process.pkg) {
-    // PKG Sidecar: engine DLL sits next to the executable
+    // PKG Sidecar: engine DLL sits next to the executable or is provided via ENV
     console.log('Running in PKG environment (Sidecar)');
-    const enginePath = path.join(path.dirname(process.execPath), 'query_engine-windows.dll.node');
-    if (fs.existsSync(enginePath)) {
-        process.env.PRISMA_QUERY_ENGINE_LIBRARY = enginePath;
-        console.log('PKG: Prisma engine at', enginePath);
+    if (process.env.PRISMA_QUERY_ENGINE_LIBRARY && fs.existsSync(process.env.PRISMA_QUERY_ENGINE_LIBRARY)) {
+        console.log('PKG: Using Prisma engine provided by Tauri ENV:', process.env.PRISMA_QUERY_ENGINE_LIBRARY);
     } else {
-        const cwdPath = path.join(process.cwd(), 'query_engine-windows.dll.node');
-        if (fs.existsSync(cwdPath)) {
-            process.env.PRISMA_QUERY_ENGINE_LIBRARY = cwdPath;
-            console.log('PKG fallback: Prisma engine at', cwdPath);
+        const enginePath = path.join(path.dirname(process.execPath), 'query_engine-windows.dll.node');
+        if (fs.existsSync(enginePath)) {
+            process.env.PRISMA_QUERY_ENGINE_LIBRARY = enginePath;
+            console.log('PKG: Prisma engine at', enginePath);
         } else {
-            console.error('CRITICAL: Could not find Prisma engine (PKG mode)');
+            const cwdPath = path.join(process.cwd(), 'query_engine-windows.dll.node');
+            if (fs.existsSync(cwdPath)) {
+                process.env.PRISMA_QUERY_ENGINE_LIBRARY = cwdPath;
+                console.log('PKG fallback: Prisma engine at', cwdPath);
+            } else {
+                console.error('CRITICAL: Could not find Prisma engine (PKG mode)');
+            }
         }
     }
 } else {
@@ -40,7 +44,6 @@ if (process.pkg) {
     }
 }
 
-const { PrismaClient } = require('@prisma/client');
 const bcrypt = require('bcryptjs');
 
 const app = express();
@@ -79,7 +82,7 @@ if (process.platform === 'win32' && process.env.APPDATA) {
                 }
             }
 
-            // Try 2: Relative to script
+            // Try 2: Relative to script - look for cashflow_new.db
             if (!sourcePath) {
                 const local = path.join(__dirname, 'data', 'cashflow_new.db');
                 if (fs.existsSync(local)) sourcePath = local;
@@ -108,14 +111,32 @@ if (process.platform === 'win32' && process.env.APPDATA) {
     }
 }
 
-// Database connection
-const prisma = new PrismaClient({
-    datasources: {
-        db: {
-            url: process.env.DATABASE_URL || "file:./dev.db"
+// --- Orphaned Process Detection (Tauri Sidecar) ---
+// Prevents this backend from surviving as a 'zombie' if the main app crashes or is updated
+if (process.env.TAURI_PARENT_PID) {
+    const parentPid = parseInt(process.env.TAURI_PARENT_PID, 10);
+    console.log(`[Lifecycle] Bound to parent process PID: ${parentPid}`);
+
+    // Ping the parent process every 3 seconds
+    setInterval(() => {
+        try {
+            // Sending signal 0 checks for existence without actually killing
+            process.kill(parentPid, 0);
+        } catch (e) {
+            if (e.code === 'ESRCH') {
+                console.error(`[Lifecycle] FATAL: Parent process ${parentPid} died. Terminating sidecar...`);
+                process.exit(0);
+            }
         }
-    }
-});
+    }, 3000);
+}
+
+// Now initialize Prisma after environment is set
+const { PrismaClient } = require('@prisma/client');
+
+// Database connection — shared singleton used by server.js
+// Route modules use require('../db') which also reads process.env.DATABASE_URL
+const prisma = require('./db');
 
 // --- Auto-Migration Helper ---
 async function ensureSchema() {
@@ -200,14 +221,155 @@ async function ensureSchema() {
         } else {
             console.log('✅ Quotation tables already exist');
         }
+
+        // ═══════════════════════════════════════════════════════════════════════
+        // FIRM TABLE CREATION — critical for the multi-firm feature
+        // The client may have an older database that predates the Firm model.
+        // We MUST create the table before Prisma tries to query it.
+        // ═══════════════════════════════════════════════════════════════════════
+        const tablesAfter = await prisma.$queryRaw`SELECT name FROM sqlite_master WHERE type='table';`;
+        const tableNamesAfter = tablesAfter.map(t => t.name);
+
+        if (!tableNamesAfter.includes('Firm')) {
+            console.log('⚠️  Firm table missing! Creating it now...');
+            await prisma.$executeRawUnsafe(`
+                CREATE TABLE "Firm" (
+                    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                    "name" TEXT NOT NULL,
+                    "code" TEXT NOT NULL,
+                    "businessName" TEXT,
+                    "gstin" TEXT,
+                    "pan" TEXT,
+                    "phone" TEXT,
+                    "email" TEXT,
+                    "address" TEXT,
+                    "city" TEXT,
+                    "state" TEXT,
+                    "pincode" TEXT,
+                    "bankName" TEXT,
+                    "accountNumber" TEXT,
+                    "ifsc" TEXT,
+                    "upiId" TEXT,
+                    "invoicePrefix" TEXT NOT NULL DEFAULT 'INV-',
+                    "purchaseBillPrefix" TEXT NOT NULL DEFAULT 'PB-',
+                    "quotationPrefix" TEXT NOT NULL DEFAULT 'QT-',
+                    "challanPrefix" TEXT NOT NULL DEFAULT 'DC-',
+                    "creditNotePrefix" TEXT NOT NULL DEFAULT 'CN-',
+                    "debitNotePrefix" TEXT NOT NULL DEFAULT 'DN-',
+                    "invoiceTerms" TEXT,
+                    "isActive" INTEGER NOT NULL DEFAULT 1,
+                    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+            `);
+            await prisma.$executeRawUnsafe(`CREATE UNIQUE INDEX "Firm_name_key" ON "Firm"("name");`);
+            await prisma.$executeRawUnsafe(`CREATE UNIQUE INDEX "Firm_code_key" ON "Firm"("code");`);
+            console.log('✅ Firm table created successfully');
+        }
+
+        // Add firmId columns to existing tables that don't have them yet
+        const addFirmIdColumn = async (tableName) => {
+            try {
+                const cols = await prisma.$queryRaw`PRAGMA table_info(${tableName});`;
+                // PRAGMA doesn't work with template literals for table names, use raw
+            } catch (e) { /* table might not exist */ }
+            try {
+                const colsRaw = await prisma.$queryRawUnsafe(`PRAGMA table_info("${tableName}");`);
+                const hasFirmId = colsRaw.some(col => col.name === 'firmId');
+                if (!hasFirmId) {
+                    console.log(`Adding firmId column to ${tableName}...`);
+                    // IMPORTANT: SQLite does NOT allow adding a column with a REFERENCES clause if PRAGMA foreign_keys=ON.
+                    // This was failing silently on the client's machine, causing the column to never be created.
+                    // We must add it WITHOUT the references clause.
+                    await prisma.$executeRawUnsafe(`ALTER TABLE "${tableName}" ADD COLUMN "firmId" INTEGER DEFAULT 1;`);
+                    console.log(`✅ firmId added to ${tableName}`);
+                }
+            } catch (e) {
+                // Table might not exist, but log the exact error if ALTER TABLE fails
+                console.error(`❌ CRITICAL: Failed to add firmId to ${tableName}: ${e.message}`);
+            }
+        };
+
+        // All tables that reference Firm in the Prisma schema
+        const firmDependentTables = [
+            'Transaction', 'Invoice', 'PurchaseBill', 'Payment',
+            'Quotation', 'DeliveryChallan', 'CreditNote', 'DebitNote',
+            'StockMovement', 'DayLedger', 'ImportLog'
+        ];
+        for (const table of firmDependentTables) {
+            await addFirmIdColumn(table);
+        }
+
+        // ═══════════════════════════════════════════════════════════════════════
+        // BACKFILL: Set firmId = 1 on ALL existing rows that have NULL firmId.
+        // ALTER TABLE ADD COLUMN DEFAULT only sets default for future INSERTs,
+        // it does NOT update existing rows. This UPDATE is essential.
+        // ═══════════════════════════════════════════════════════════════════════
+        for (const table of firmDependentTables) {
+            try {
+                const result = await prisma.$executeRawUnsafe(
+                    `UPDATE "${table}" SET "firmId" = 1 WHERE "firmId" IS NULL;`
+                );
+                if (result > 0) {
+                    console.log(`✅ Backfilled ${result} rows in ${table} with firmId=1`);
+                }
+            } catch (e) {
+                // Table might not exist, that's fine
+                console.log(`ℹ️  Skipping backfill for ${table}: ${e.message}`);
+            }
+        }
+
+        // Check and Seed Default Firm (Firm 1)
+        const firmCount = await prisma.firm.count();
+        if (firmCount === 0) {
+            console.log('Seeding Default Firm (ID: 1)...');
+
+            // Try to fetch existing business profile
+            let bp = null;
+            try {
+                bp = await prisma.businessProfile.findFirst();
+            } catch (e) {
+                console.log('No BusinessProfile table yet, using defaults.');
+            }
+
+            await prisma.firm.create({
+                data: {
+                    id: 1, // Force ID 1
+                    name: bp?.businessName || 'Default Firm',
+                    code: 'DFLT',
+                    businessName: bp?.businessName,
+                    gstin: bp?.gstin,
+                    pan: bp?.pan,
+                    phone: bp?.phone,
+                    email: bp?.email,
+                    address: bp?.address,
+                    city: bp?.city,
+                    state: bp?.state,
+                    pincode: bp?.pincode,
+                    bankName: bp?.bankName,
+                    accountNumber: bp?.accountNumber,
+                    ifsc: bp?.ifsc,
+                    upiId: bp?.upiId,
+                    invoicePrefix: bp?.invoicePrefix || 'INV-',
+                    purchaseBillPrefix: bp?.purchasePrefix || 'PB-',
+                    quotationPrefix: bp?.quotationPrefix || 'QT-',
+                    challanPrefix: bp?.challanPrefix || 'DC-',
+                    creditNotePrefix: bp?.creditNotePrefix || 'CN-',
+                    debitNotePrefix: bp?.debitNotePrefix || 'DN-',
+                    invoiceTerms: bp?.invoiceTerms
+                }
+            });
+            console.log('✅ Default Firm created successfully.');
+        } else {
+            console.log(`✅ ${firmCount} Firm(s) already exist.`);
+        }
+
     } catch (e) {
         console.error('Migration check failed:', e);
     }
 }
 
-// Run migration on connect
-ensureSchema();
-
+// We do not call ensureSchema() here anymore. We call it before app.listen() at the bottom.
 
 
 
@@ -224,7 +386,7 @@ app.get('/api/health-check', (req, res) => {
     res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization');
     res.header('Content-Type', 'application/json');
 
-    res.json({ version: "0.1.78", status: "active" });
+    res.json({ version: "0.1.137", status: "active" });
 });
 
 // Auth routes
@@ -355,7 +517,18 @@ app.use('/api/business-profile', require('./routes/business-profile'));
 app.use('/api/reports', require('./routes/reports'));
 app.use('/api/flow', require('./routes/flow'));
 app.use('/api/insights', require('./routes/insights'));
+app.use('/api/firms', require('./routes/firms'));
 console.log('[server] Route registration complete.');
+
+// Global Error Handler for JSON responses
+app.use((err, req, res, next) => {
+    console.error('SERVER ERROR:', err);
+    res.status(500).json({
+        error: 'Internal Server Error',
+        message: err.message,
+        stack: process.env.NODE_ENV === 'development' ? err.stack : undefined
+    });
+});
 
 
 // GET all users (admin only)
@@ -1393,9 +1566,17 @@ app.delete('/api/users/:id', async (req, res) => {
 // Get recent transactions (with filters for Reports)
 app.get('/api/transactions', async (req, res) => {
     try {
-        const { limit, startDate, endDate, categoryId, personId } = req.query;
+        const { limit, startDate, endDate, categoryId, personId, firmId } = req.query;
 
         const where = {};
+        if (firmId === 'ALL') {
+            // Fetch for all firms — no filter
+        } else {
+            const fid = firmId ? parseInt(firmId) : parseInt(req.headers['x-firm-id'] || '1');
+            // Include legacy rows where firmId is NULL alongside the target firm
+            where.OR = [{ firmId: fid }, { firmId: null }];
+        }
+
         if (startDate && endDate) {
             where.date = {
                 gte: new Date(startDate),
@@ -1414,6 +1595,7 @@ app.get('/api/transactions', async (req, res) => {
                 category: true,
                 person: true,
                 user: { select: { username: true } }, // Include creator name
+                firm: { select: { id: true, name: true, code: true } },
             }
         });
         res.json(txns);
@@ -1426,9 +1608,16 @@ app.get('/api/transactions', async (req, res) => {
 // --- CSV Export Route ---
 app.get('/api/export-csv', async (req, res) => {
     try {
-        const { startDate, endDate, categoryId, personId } = req.query;
+        const { startDate, endDate, categoryId, personId, firmId } = req.query;
 
         const where = {};
+        if (firmId === 'ALL') {
+            // Fetch for all firms
+        } else {
+            const fid = firmId ? parseInt(firmId) : parseInt(req.headers['x-firm-id'] || '1');
+            where.OR = [{ firmId: fid }, { firmId: null }];
+        }
+
         if (startDate && endDate) {
             where.date = {
                 gte: new Date(startDate),
@@ -1445,6 +1634,7 @@ app.get('/api/export-csv', async (req, res) => {
                 txType: true,
                 category: true,
                 person: true,
+                firm: { select: { id: true, name: true, code: true } },
             }
         });
 
@@ -1470,70 +1660,101 @@ app.get('/api/export-csv', async (req, res) => {
         res.status(500).json({ error: 'Failed to export CSV' });
     }
 });
-
-// --- Summary Route (Replaces Ledger) ---
-app.get('/api/summary', async (req, res) => {
+// ═══════════════════════════════════════════════════════════════════════════
+// DIAGNOSTIC: /api/debug-data — Shows raw database state for debugging
+// ═══════════════════════════════════════════════════════════════════════════
+app.get('/api/debug-data', async (req, res) => {
     try {
-        // 1. Calculate Global Balance (All time)
-        const allTx = await prisma.transaction.aggregate({
-            _sum: { signedAmount: true }
-        });
-        const currentBalance = allTx._sum.signedAmount || 0;
-
-        // 2. Calculate Today's Stats
-        const todayStr = new Date().toISOString().split('T')[0];
-        const startOfDay = new Date(todayStr);
-        const endOfDay = new Date(todayStr);
-        endOfDay.setHours(23, 59, 59, 999);
-
-        // Income Today
-        const incomeTx = await prisma.transaction.aggregate({
-            _sum: { amount: true },
-            where: {
-                date: { gte: startOfDay, lte: endOfDay },
-                txType: { direction: 'IN' }
+        const counts = {};
+        const tables = ['Transaction', 'Invoice', 'PurchaseBill', 'Payment', 'Person', 'Firm'];
+        for (const table of tables) {
+            try {
+                const total = await prisma.$queryRawUnsafe(`SELECT COUNT(*) as cnt FROM "${table}";`);
+                const nullFirm = await prisma.$queryRawUnsafe(`SELECT COUNT(*) as cnt FROM "${table}" WHERE "firmId" IS NULL;`).catch(() => [{ cnt: 'N/A' }]);
+                const firm1 = await prisma.$queryRawUnsafe(`SELECT COUNT(*) as cnt FROM "${table}" WHERE "firmId" = 1;`).catch(() => [{ cnt: 'N/A' }]);
+                counts[table] = {
+                    total: Number(total[0]?.cnt || 0),
+                    firmIdNull: nullFirm[0]?.cnt,
+                    firmId1: firm1[0]?.cnt
+                };
+            } catch (e) {
+                counts[table] = { error: e.message };
             }
-        });
-        const todayIn = incomeTx._sum.amount || 0;
-
-        // Expense Today
-        const expenseTx = await prisma.transaction.aggregate({
-            _sum: { amount: true },
-            where: {
-                date: { gte: startOfDay, lte: endOfDay },
-                txType: { direction: 'OUT' }
-            }
-        });
-        const todayOut = expenseTx._sum.amount || 0;
-
-
-
-        // 3. Process Splits (Cash vs UPI)
-        // We fetch all transactions to split them precisely based on Type Name
-        // Ideally we would do this with aggregate, but SQLite limitations + Prisma 
-        // make it easier to separate by fetching filtered aggregates.
-
-        // Find UPI Type IDs
-        const upiTypes = await prisma.txType.findMany({
-            where: { name: { contains: 'UPI' } }
-        });
-        const upiTypeIds = upiTypes.map(t => t.id);
-
-        let upiBalance = 0;
-        let cashBalance = 0;
-
-        if (upiTypeIds.length > 0) {
-            const upiAgg = await prisma.transaction.aggregate({
-                _sum: { signedAmount: true },
-                where: { txTypeId: { in: upiTypeIds } }
-            });
-            upiBalance = upiAgg._sum.signedAmount || 0;
         }
 
-        // Cash is Total - UPI (or specific types, but Total - UPI ensures everything is covered)
-        cashBalance = currentBalance - upiBalance;
+        // Sample a few transactions to see actual firmId values
+        let sampleTxns = [];
+        try {
+            sampleTxns = await prisma.$queryRawUnsafe(`SELECT id, firmId, amount, date FROM "Transaction" ORDER BY id DESC LIMIT 5;`);
+        } catch (e) {
+            sampleTxns = [{ error: e.message }];
+        }
 
-        // Overwrite response with splits
+        res.json({
+            databaseUrl: process.env.DATABASE_URL,
+            tableCounts: counts,
+            sampleTransactions: sampleTxns,
+            timestamp: new Date().toISOString()
+        });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// --- Summary Route — uses RAW SQL to avoid Prisma ORM issues ---
+app.get('/api/summary', async (req, res) => {
+    try {
+        const firmId = req.query.firmId ? parseInt(req.query.firmId) : null;
+
+        // Build firmId filter for raw SQL — include NULL firmId for legacy data
+        const firmFilter = firmId
+            ? `AND ("firmId" = ${firmId} OR "firmId" IS NULL)`
+            : '';
+
+        // 1. Global Balance (all time)
+        const balanceResult = await prisma.$queryRawUnsafe(`
+            SELECT COALESCE(SUM("signedAmount"), 0) as total
+            FROM "Transaction"
+            WHERE 1=1 ${firmFilter};
+        `);
+        const currentBalance = Number(balanceResult[0]?.total || 0);
+
+        // 2. Today's stats
+        const todayStr = new Date().toISOString().split('T')[0];
+
+        const todayInResult = await prisma.$queryRawUnsafe(`
+            SELECT COALESCE(SUM(t."amount"), 0) as total
+            FROM "Transaction" t
+            JOIN "TxType" tt ON t."txTypeId" = tt."id"
+            WHERE tt."direction" = 'IN'
+              AND date(t."date") = '${todayStr}'
+              ${firmFilter.replace(/"/g, '"').replace(/"firmId"/g, 't."firmId"')};
+        `);
+        const todayIn = Number(todayInResult[0]?.total || 0);
+
+        const todayOutResult = await prisma.$queryRawUnsafe(`
+            SELECT COALESCE(SUM(t."amount"), 0) as total
+            FROM "Transaction" t
+            JOIN "TxType" tt ON t."txTypeId" = tt."id"
+            WHERE tt."direction" = 'OUT'
+              AND date(t."date") = '${todayStr}'
+              ${firmFilter.replace(/"/g, '"').replace(/"firmId"/g, 't."firmId"')};
+        `);
+        const todayOut = Number(todayOutResult[0]?.total || 0);
+
+        // 3. UPI vs Cash split
+        const upiResult = await prisma.$queryRawUnsafe(`
+            SELECT COALESCE(SUM(t."signedAmount"), 0) as total
+            FROM "Transaction" t
+            JOIN "TxType" tt ON t."txTypeId" = tt."id"
+            WHERE tt."name" LIKE '%UPI%'
+              ${firmFilter.replace(/"/g, '"').replace(/"firmId"/g, 't."firmId"')};
+        `);
+        const upiBalance = Number(upiResult[0]?.total || 0);
+        const cashBalance = currentBalance - upiBalance;
+
+        console.log(`[summary] firmId=${firmId}, balance=${currentBalance}, todayIn=${todayIn}, todayOut=${todayOut}`);
+
         res.json({
             currentBalance,
             cashBalance,
@@ -1543,7 +1764,7 @@ app.get('/api/summary', async (req, res) => {
         });
     } catch (e) {
         console.error("Summary error", e);
-        res.status(500).json({ error: "Failed to fetch summary" });
+        res.status(500).json({ error: "Failed to fetch summary: " + e.message });
     }
 });
 
@@ -1552,12 +1773,27 @@ app.post('/api/transactions', async (req, res) => {
     try {
         const { date, amount, txTypeId, categoryId, personId, note, userId, force } = req.body;
 
+        // ✅ VALIDATION: Check mandatory fields
+        if (!date || date.trim() === '') {
+            return res.status(400).json({ error: 'Date is required' });
+        }
 
+        if (!amount || amount === '' || isNaN(parseFloat(amount))) {
+            return res.status(400).json({ error: 'Valid amount is required' });
+        }
+
+        if (!txTypeId || txTypeId === '') {
+            return res.status(400).json({ error: 'Transaction Type is required' });
+        }
+
+        const finalAmount = parseFloat(amount);
+        if (finalAmount <= 0) {
+            return res.status(400).json({ error: 'Amount must be greater than 0' });
+        }
 
         const txType = await prisma.txType.findUnique({ where: { id: parseInt(txTypeId) } });
         if (!txType) return res.status(400).json({ error: 'Invalid Transaction Type' });
 
-        const finalAmount = parseFloat(amount);
         const signedAmount = txType.direction === 'OUT' ? -finalAmount : finalAmount;
 
         // --- Duplicate Detection (skip if force=true) ---
@@ -2347,7 +2583,7 @@ const multer = require('multer');
 const os = require('os');
 const upload = multer({ dest: os.tmpdir() });
 
-app.get('/api/backup', (req, res) => {
+app.get('/api/backup', async (req, res) => {
     try {
         let dbPath = process.env.DATABASE_URL.replace('file:', '');
         // Fix potential path issues on Windows
@@ -2364,6 +2600,14 @@ app.get('/api/backup', (req, res) => {
 
         if (!fs.existsSync(dbPath)) {
             return res.status(500).json({ error: 'Database file not found at: ' + dbPath });
+        }
+
+        // Force SQLite to flush WAL into main DB file before sending it to the user.
+        // Otherwise, the downloaded backup file will be missing recent transactions.
+        try {
+            await prisma.$queryRawUnsafe('PRAGMA wal_checkpoint(TRUNCATE);');
+        } catch (e) {
+            console.error('WAL flush failed, backup might be slightly out of date', e);
         }
 
         const date = new Date().toISOString().split('T')[0];
@@ -2388,16 +2632,44 @@ app.post('/api/restore', upload.single('backup'), async (req, res) => {
         // Safety: Disconnect
         await prisma.$disconnect();
 
+        // Create an automatic safety backup of current DB before overwriting
+        if (fs.existsSync(dbPath)) {
+            fs.copyFileSync(dbPath, dbPath + '.bak');
+        }
+
         // Copy (overwrite)
         fs.copyFileSync(req.file.path, dbPath);
+
+        // SQLite WAL Mode Safety: Delete orphaned journal files to prevent instant corruption
+        if (fs.existsSync(dbPath + '-wal')) {
+            fs.unlinkSync(dbPath + '-wal');
+        }
+        if (fs.existsSync(dbPath + '-shm')) {
+            fs.unlinkSync(dbPath + '-shm');
+        }
 
         // Cleanup temp
         fs.unlinkSync(req.file.path);
 
-        // Reconnect
-        await prisma.$connect();
+        try {
+            // Reconnect and validate SQLite integrity
+            await prisma.$connect();
+            await prisma.$queryRawUnsafe('SELECT name FROM sqlite_master LIMIT 1;');
+            res.json({ success: true });
+        } catch (dbError) {
+            console.error("Restore corrupted, rolling back to safety backup...", dbError);
+            if (fs.existsSync(dbPath + '.bak')) {
+                fs.copyFileSync(dbPath + '.bak', dbPath);
 
-        res.json({ success: true });
+                // Also clean up any new invalid WAL files generated by the bad DB
+                if (fs.existsSync(dbPath + '-wal')) fs.unlinkSync(dbPath + '-wal');
+                if (fs.existsSync(dbPath + '-shm')) fs.unlinkSync(dbPath + '-shm');
+            }
+            // Need to disconnect the bad connection attempt before reconnecting
+            await prisma.$disconnect();
+            await prisma.$connect(); // Restore old connection
+            return res.status(500).json({ error: 'Uploaded file is invalid or corrupt. Rolled back your original data securely.' });
+        }
     } catch (e) {
         console.error('Restore error:', e);
         res.status(500).json({ error: 'Restore failed: ' + e.message });
@@ -2817,6 +3089,31 @@ app.post('/api/quotations/:id/clone', async (req, res) => {
 
 
 // ============================================
+// EXTERNAL ROUTE MODULES
+// These routers live in routes/*.js and must be explicitly registered
+// so that PKG bundles them into the sidecar executable.
+// ============================================
+app.use('/api/insights', require('./routes/insights'));
+app.use('/api/flow', require('./routes/flow'));
+app.use('/api/quotes', require('./routes/quotations-new'));
+app.use('/api/reports', require('./routes/reports'));
+app.use('/api/payments', require('./routes/payments'));
+app.use('/api/import', require('./routes/import'));
+app.use('/api/business-profile', require('./routes/business-profile'));
+app.use('/api/firms', require('./routes/firms'));
+// Routes below may overlap with inline routes in server.js.
+// They are registered for completeness; Express uses first-match.
+// app.use('/api/invoices',     require('./routes/invoices'));
+// app.use('/api/products',     require('./routes/products'));
+// app.use('/api/clients',      require('./routes/clients'));
+// app.use('/api/purchase-bills',require('./routes/purchase-bills'));
+// app.use('/api/delivery-challans', require('./routes/delivery-challans'));
+// app.use('/api/credit-notes', require('./routes/credit-notes'));
+// app.use('/api/debit-notes',  require('./routes/debit-notes'));
+
+console.log('✅ External route modules registered');
+
+// ============================================
 // STATIC FRONTEND SERVING (for mobile access)
 // Must be AFTER all API routes so they take priority
 // ============================================
@@ -2846,3 +3143,19 @@ if (fs.existsSync(frontendPath)) {
 } else {
     console.log('ℹ️  No frontend build found at', frontendPath, '(run "npm run build" for mobile access)');
 }
+
+// Ensure schema migrations complete before accepting incoming connections
+// This prevents SQLite deadlocks from concurrent DML reads and DDL writes on app launch.
+ensureSchema()
+    .then(() => {
+        app.listen(3456, '127.0.0.1', () => {
+            console.log(`✅ Server is running on http://127.0.0.1:3456`);
+        });
+    })
+    .catch(err => {
+        console.error('❌ FATAL ERROR: Database schema migration failed.', err);
+        // We still start the server, but log heavily, to allow fallback modes if possible
+        app.listen(3456, '127.0.0.1', () => {
+            console.log(`⚠️ Server running with potential DB state issues on http://127.0.0.1:3456`);
+        });
+    });

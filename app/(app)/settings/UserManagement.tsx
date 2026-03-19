@@ -1,4 +1,5 @@
 "use client";
+import { toast } from "sonner";
 
 import { useState, useEffect } from "react";
 import { Shield, UserPlus, Trash2, Key } from "lucide-react";
@@ -47,18 +48,18 @@ export default function UserManagement() {
             });
 
             if (response.ok) {
-                alert("User created successfully!");
+                toast( "User created successfully!" );
                 setShowAddModal(false);
                 setNewUsername("");
                 setNewPassword("");
                 setNewRole("user");
                 fetchUsers();
             } else {
-                alert("Failed to create user");
+                toast( "Failed to create user" );
             }
         } catch (error) {
             console.error("Error creating user:", error);
-            alert("Error creating user");
+            toast( "Error creating user" );
         }
     };
 
@@ -71,14 +72,14 @@ export default function UserManagement() {
             });
 
             if (response.ok) {
-                alert("User deleted successfully!");
+                toast( "User deleted successfully!" );
                 fetchUsers();
             } else {
-                alert("Failed to delete user");
+                toast.error("Failed to delete user");
             }
         } catch (error) {
             console.error("Error deleting user:", error);
-            alert("Error deleting user");
+            toast( "Error deleting user" );
         }
     };
 
